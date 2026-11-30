@@ -895,7 +895,7 @@ export interface AppContextType {
   addTeamMemberFeedback: (teamMemberId: string, feedback: Omit<Feedback, 'id'>) => Promise<Feedback>;
   updateTeamMemberFeedback: (teamMemberId: string, feedback: Feedback) => Promise<Feedback>;
   deleteTeamMemberFeedback: (teamMemberId: string, feedbackId: string) => Promise<void>;
-  addTeamMember: (member: Omit<TeamMember, 'id'> & { email: string }) => Promise<{ success: boolean; member: TeamMember; tempPassword: string; wasExistingUser: boolean; }>;
+  addTeamMember: (member: Omit<TeamMember, 'id'> & { email: string }) => Promise<{ success: boolean; member: TeamMember; tempPassword: string; wasExistingUser: boolean; message?: string }>;
   updateTeamMember: (id: string, updates: Partial<TeamMember>) => Promise<{ success: boolean; message?: string }>;
   deleteTeamMember: (id: string) => Promise<void>;
   addTeamProductionGoal: (goal: Omit<TeamProductionGoal, 'id' | 'user_id' | 'created_at' | 'updated_at'>) => Promise<TeamProductionGoal>;

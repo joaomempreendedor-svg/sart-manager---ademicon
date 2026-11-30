@@ -20,9 +20,13 @@ import toast from 'react-hot-toast';
 
 const JOAO_GESTOR_AUTH_ID = "0c6d71b7-daeb-4dde-8eec-0e7a8ffef658";
 
-export const TeamConfig = () => {
+type TeamConfigProps = {
+  embedded?: boolean;
+};
+
+export const TeamConfig = ({ embedded = false }: TeamConfigProps) => {
   const { user } = useAuth();
-  const { teamMembers, addTeamMember, updateTeamMember, deleteTeamMember, candidates, addCandidate } = useApp();
+  const { teamMembers, addTeamMember, updateTeamMember, deleteTeamMember } = useApp();
   const { resetConsultantPasswordViaEdge } = useAuth();
   
   const [newName, setNewName] = useState('');
@@ -225,11 +229,13 @@ export const TeamConfig = () => {
     : null;
 
   return (
-    <div className="p-4 sm:p-8 min-h-screen bg-gray-50 dark:bg-slate-900">
-      <div className="mb-8">
-        <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Gestão de Equipe</h1>
-        <p className="text-gray-500 dark:text-gray-400">Cadastre os membros da equipe e defina seus cargos para uso nas comissões.</p>
-      </div>
+    <div className={embedded ? '' : 'p-4 sm:p-8 min-h-screen bg-gray-50 dark:bg-slate-900'}>
+      {!embedded && (
+        <div className="mb-8">
+          <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Gestão de Equipe</h1>
+          <p className="text-gray-500 dark:text-gray-400">Cadastre os membros da equipe e defina seus cargos para uso nas comissões.</p>
+        </div>
+      )}
 
       <div className="space-y-8">
           <div className="bg-white dark:bg-slate-800 p-6 rounded-xl border border-gray-200 dark:border-slate-700 shadow-sm">
@@ -414,7 +420,7 @@ export const TeamConfig = () => {
           wasExistingUser={createdConsultantCredentials.wasExistingUser}
         />
       )}
-      {isRecordInterviewModalOpen && teamMemberToRecordInterview && (
+      {isRecordInterviewModalOpen && freshInterviewMember && (
         <RecordTeamMemberInterviewModal
           isOpen={isRecordInterviewModalOpen}
           onClose={() => setIsRecordInterviewModalOpen(false)}

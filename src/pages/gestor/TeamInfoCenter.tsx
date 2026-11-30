@@ -14,6 +14,7 @@ import {
   Phone,
   Plus,
   Search,
+  Shield,
   Target,
   Trash2,
   TrendingUp,
@@ -36,6 +37,7 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { useApp } from '@/context/AppContext';
 import { useAuth } from '@/context/AuthContext';
+import { TeamConfig } from '@/pages/TeamConfig';
 import { normalizeImportKey } from '@/lib/commissionImport';
 import { formatCpf } from '@/utils/authUtils';
 import {
@@ -48,7 +50,7 @@ import {
 } from '@/lib/teamMember';
 import { TeamMember, TeamStructure } from '@/types';
 
-type TabId = 'info' | 'production' | 'structure';
+type TabId = 'info' | 'production' | 'structure' | 'admin';
 
 const getRoleCounts = (members: TeamMember[]) => ({
   autorizados: members.filter(member => hasRole(member, 'AUTORIZADO')).length,
@@ -663,6 +665,7 @@ export const TeamInfoCenter = () => {
     { id: 'info', label: 'Informações', icon: Users },
     { id: 'production', label: 'Produção', icon: BarChart3 },
     { id: 'structure', label: 'Estrutura', icon: Network },
+    { id: 'admin', label: 'Administração', icon: Shield },
   ];
 
   return (
@@ -678,7 +681,7 @@ export const TeamInfoCenter = () => {
       </div>
 
       <div className="flex flex-wrap gap-2 border-b border-gray-200 dark:border-slate-700">
-        {tabs.map(tab => {
+        {(canEdit ? tabs : tabs.filter(tab => tab.id !== 'admin')).map(tab => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.id;
           return (
@@ -1019,6 +1022,8 @@ export const TeamInfoCenter = () => {
           )}
         </div>
       )}
+
+      {activeTab === 'admin' && canEdit && <TeamConfig embedded />}
 
       {editingMember && (
         <MemberEditDialog

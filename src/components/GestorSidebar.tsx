@@ -75,7 +75,7 @@ export const GestorSidebar: React.FC<GestorSidebarProps> = ({
     { to: `${baseRoute}/tasks`, icon: ListTodo, label: 'Configurar Tarefas', roles: ['GESTOR', 'ADMIN'], section: 'main' },
     { to: `${baseRoute}/secretaria-tasks`, icon: ClipboardList, label: 'Atividades da Secretaria', roles: ['GESTOR', 'ADMIN'], section: 'main' },
     { to: `${baseRoute}/hiring-pipeline`, icon: UserSearch, label: 'Contratação', roles: ['GESTOR', 'ADMIN', 'SECRETARIA'], section: 'main' },
-    { to: `${baseRoute}/team-config`, icon: Users, label: 'Gestão de Equipe', roles: ['GESTOR', 'ADMIN'], section: 'main' },
+    { to: `${baseRoute}/team-info`, icon: Users, label: 'Gestão de Equipe', roles: ['GESTOR', 'ADMIN'], section: 'main' },
     { to: `${baseRoute}/team-info`, icon: Network, label: 'Central da Informações da Equipe', roles: ['GESTOR', 'ADMIN', 'SECRETARIA'], section: 'main' },
     { to: `${baseRoute}/commissions`, icon: Banknote, label: 'Comissões', roles: ['GESTOR', 'ADMIN'], section: 'main' },
     { to: `${baseRoute}/wallet-clients`, icon: Contact, label: 'Carteira João Müller', roles: ['GESTOR', 'ADMIN', 'SECRETARIA'], section: 'main' },

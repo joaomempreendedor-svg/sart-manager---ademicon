@@ -38,7 +38,6 @@ import HiringMetrics from '@/pages/gestor/HiringMetrics';
 import HiringPipeline from '@/pages/gestor/HiringPipeline';
 import HiringPipelineConfig from '@/pages/gestor/HiringPipelineConfig';
 import { Processos } from '@/pages/gestor/Processos';
-import { TeamConfig } from '@/pages/TeamConfig';
 import { TeamInfoCenter } from '@/pages/gestor/TeamInfoCenter';
 import GestorTasksPage from '@/pages/gestor/GestorTasksPage';
 import SecretariaTasksConfig from '@/pages/gestor/SecretariaTasksConfig';
@@ -81,7 +80,7 @@ const AppRoutes = () => {
         <Route path="/gestor" element={<GestorLayout />}>
           <Route path="dashboard" element={<Dashboard />} />
           <Route path="candidate/:id" element={<CandidateDetail />} />
-          <Route path="team-config" element={<TeamConfig />} />
+          <Route path="team-config" element={<Navigate to="team-info" replace />} />
           <Route path="team-info" element={<TeamInfoCenter />} />
           <Route path="commissions" element={<Commissions />} />
           <Route path="wallet-clients" element={<WalletClients />} />
