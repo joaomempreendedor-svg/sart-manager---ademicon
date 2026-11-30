@@ -28,36 +28,47 @@ const getTodaySuffix = () => {
   return `${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
 };
 
-/** Lembrete diário de aniversários dos clientes da carteira, exibido para gestor e secretaria. */
+/** Lembrete diário de aniversários da equipe e dos clientes, exibido para gestor e secretaria. */
 export const BirthdayReminderModal: React.FC = () => {
   const { user } = useAuth();
-  const { walletClients, isDataLoading } = useApp();
-  const [birthdayNames, setBirthdayNames] = useState<string[]>([]);
+  const { walletClients, teamMembers, isDataLoading } = useApp();
+  const [teamNames, setTeamNames] = useState<string[]>([]);
+  const [clientNames, setClientNames] = useState<string[]>([]);
   const [isOpen, setIsOpen] = useState(false);
 
   useEffect(() => {
     if (!user || isDataLoading || !ALLOWED_ROLES.includes(user.role)) return;
 
     const suffix = getTodaySuffix();
-    const names = walletClients
+    const clients = walletClients
       .filter(client => client.birthDate?.trim() && client.birthDate.trim().slice(-5) === suffix)
       .map(client => client.clientName.trim())
       .filter(Boolean);
+    const team = teamMembers
+      .filter(member => member.notifyBirthday !== false && member.dateOfBirth?.trim() && member.dateOfBirth.trim().slice(-5) === suffix)
+      .map(member => member.name.trim())
+      .filter(Boolean);
 
-    if (names.length === 0) return;
+    if (clients.length === 0 && team.length === 0) return;
 
     const today = new Date();
-    const storageKey = `sart-birthday-reminder-${user.id}-${today.getFullYear()}-${suffix}`;
+    const storageKey = `sart-birthday-reminder-v2-${user.id}-${today.getFullYear()}-${suffix}`;
     if (localStorage.getItem(storageKey) === 'shown') return;
 
     localStorage.setItem(storageKey, 'shown');
-    setBirthdayNames(names);
+    setClientNames(clients);
+    setTeamNames(team);
     setIsOpen(true);
-  }, [user?.id, user?.role, isDataLoading, walletClients]);
+  }, [user?.id, user?.role, isDataLoading, walletClients, teamMembers]);
 
   if (!isOpen) return null;
 
-  const nameList = formatNames(birthdayNames);
+  const allNames = [...teamNames, ...clientNames];
+  const nameList = formatNames(allNames);
+  const headline =
+    teamNames.length > 0 && clientNames.length > 0
+      ? `Equipe: ${formatNames(teamNames)}. Clientes: ${formatNames(clientNames)}.`
+      : `Mande parabéns para ${nameList}!`;
   const message = `Feliz aniversário, ${nameList}! Desejo um dia maravilhoso, muita saúde e sucesso. — Equipe SART`;
 
   const handleCopy = async () => {
@@ -79,7 +90,7 @@ export const BirthdayReminderModal: React.FC = () => {
             Aniversário hoje!
           </DialogTitle>
           <DialogDescription className="text-base font-semibold text-green-600 dark:text-green-400">
-            Mande parabéns para {nameList}!
+            {headline}
           </DialogDescription>
         </DialogHeader>
 

@@ -247,14 +247,22 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     }
     const newNotifications: Notification[] = [];
     const today = new Date();
-    const currentMonth = today.getMonth();
+    const todaySuffix = `${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+    const todayIso = `${today.getFullYear()}-${todaySuffix}`;
+    const teamInfoRoute = user.role === 'SECRETARIA' ? '/secretaria/team-info' : '/gestor/team-info';
 
     teamMembers.forEach(member => {
-      if (member.dateOfBirth) {
-        const dob = new Date(member.dateOfBirth + 'T00:00:00');
-        if (dob.getMonth() === currentMonth) {
-          newNotifications.push({ id: `birthday-${member.id}`, user_id: user.id, type: 'birthday', title: `Aniversário de ${member.name}!`, description: `Celebre o aniversário de ${member.name} neste mês.`, date: member.dateOfBirth, link: `/gestor/config-team`, isRead: false });
-        }
+      if (member.dateOfBirth?.trim() && member.notifyBirthday !== false && member.dateOfBirth.trim().slice(-5) === todaySuffix) {
+        newNotifications.push({
+          id: `birthday-${member.id}-${todayIso}`,
+          user_id: user.id,
+          type: 'birthday',
+          title: `Aniversário de ${member.name}!`,
+          description: `Hoje é o aniversário de ${member.name}. Mande parabéns!`,
+          date: todayIso,
+          link: teamInfoRoute,
+          isRead: false,
+        });
       }
     });
     setNotifications(newNotifications);
@@ -364,7 +372,11 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
               id: dbId, db_id: dbId, authUserId: authId, name: String(data.name || ''), email: data.email, 
               roles: Array.isArray(data.roles) ? data.roles.map((role: string) => role.toUpperCase()) : [],
               isActive: data.isActive !== false, 
-              hasLogin: !!authId, isLegacy: !authId, cpf: item.cpf, dateOfBirth: data.dateOfBirth, user_id: item.user_id, feedbacks: Array.isArray(data.feedbacks) ? data.feedbacks : []
+              hasLogin: !!authId, isLegacy: !authId, cpf: item.cpf, dateOfBirth: data.dateOfBirth,
+              phone: data.phone || '', address: data.address || '',
+              hierarchyLevel: data.hierarchyLevel, parentId: data.parentId || '',
+              notifyBirthday: data.notifyBirthday !== false,
+              user_id: item.user_id, feedbacks: Array.isArray(data.feedbacks) ? data.feedbacks : []
             };
           });
           setTeamMembers(normalizedTeamMembers);

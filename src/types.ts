@@ -275,7 +275,15 @@ export interface TeamMember {
   roles: TeamRole[];
   isActive: boolean;
   cpf?: string;
+  phone?: string;
+  address?: string;
   dateOfBirth?: string;
+  /** Nível na hierarquia visual da Central de Informações. */
+  hierarchyLevel?: 'GESTOR' | 'SUPERVISOR' | 'CONSULTOR';
+  /** ID do membro imediatamente acima na hierarquia. */
+  parentId?: string;
+  /** Define se o aniversário deste membro deve gerar aviso. */
+  notifyBirthday?: boolean;
   feedbacks?: Feedback[];
   hasLogin?: boolean;
   isLegacy?: boolean;

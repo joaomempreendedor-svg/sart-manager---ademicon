@@ -39,6 +39,7 @@ import HiringPipeline from '@/pages/gestor/HiringPipeline';
 import HiringPipelineConfig from '@/pages/gestor/HiringPipelineConfig';
 import { Processos } from '@/pages/gestor/Processos';
 import { TeamConfig } from '@/pages/TeamConfig';
+import { TeamInfoCenter } from '@/pages/gestor/TeamInfoCenter';
 import GestorTasksPage from '@/pages/gestor/GestorTasksPage';
 import SecretariaTasksConfig from '@/pages/gestor/SecretariaTasksConfig';
 import Contratos from '@/pages/gestor/Contratos';
@@ -81,6 +82,7 @@ const AppRoutes = () => {
           <Route path="dashboard" element={<Dashboard />} />
           <Route path="candidate/:id" element={<CandidateDetail />} />
           <Route path="team-config" element={<TeamConfig />} />
+          <Route path="team-info" element={<TeamInfoCenter />} />
           <Route path="commissions" element={<Commissions />} />
           <Route path="wallet-clients" element={<WalletClients />} />
           <Route path="financial-panel" element={<FinancialPanel />} />
@@ -104,6 +106,7 @@ const AppRoutes = () => {
       <Route element={<ProtectedLayout allowedRoles={['SECRETARIA']} />}>
         <Route path="/secretaria" element={<SecretariaLayout />}>
           <Route path="dashboard" element={<SecretariaDashboard />} />
+          <Route path="team-info" element={<TeamInfoCenter />} />
           <Route path="agenda" element={<SecretariaAgenda />} />
           <Route path="wallet-clients" element={<WalletClients />} />
           <Route path="checklists" element={<SecretariaDailyChecklist />} />
