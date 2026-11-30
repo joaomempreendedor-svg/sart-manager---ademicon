@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useApp } from '@/context/AppContext';
 import { Candidate } from '@/types';
+import { hasRole } from '@/lib/teamMember';
 import { X, Calendar as CalendarIcon, Save, Loader2, Users, CalendarPlus, Clock } from 'lucide-react';
 import {
   Dialog,
@@ -37,8 +38,8 @@ export const UpdateInterviewDateModal: React.FC<UpdateInterviewDateModalProps> =
   const [isSaving, setIsSaving] = useState(false);
 
   const responsibleMembers = useMemo(() => {
-    // Filtra apenas membros ativos que são GESTOR ou ANJO (em maiúsculas)
-    return teamMembers.filter(m => m.isActive && (m.roles.includes('GESTOR') || m.roles.includes('SUPERVISOR')));
+    // Filtra apenas membros ativos que são Gestor ou Supervisor.
+    return teamMembers.filter(m => m.isActive && (hasRole(m, 'GESTOR') || hasRole(m, 'SUPERVISOR')));
   }, [teamMembers]);
 
   useEffect(() => {

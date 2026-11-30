@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { useApp } from '@/context/AppContext';
 import { useAuth } from '@/context/AuthContext';
 import { CrmLead, LeadTask, TeamMember } from '@/types';
+import { hasRole } from '@/lib/teamMember';
 import { X, Save, Loader2, Calendar, Clock, MessageSquare, Users, CheckCircle2, XCircle } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { Button } from '@/components/ui/button';
@@ -43,8 +44,8 @@ export const RecordTeamMemberInterviewModal: React.FC<RecordTeamMemberInterviewM
   const [error, setError] = useState('');
 
   const interviewers = useMemo(() => { // Renomeado de managers
-    // Filtra apenas membros ativos que são Gestor ou Anjo E que possuem um authUserId
-    return teamMembers.filter(m => m.isActive && m.authUserId && (m.roles.includes('GESTOR') || m.roles.includes('SUPERVISOR')));
+    // Filtra apenas membros ativos que são Gestor ou Supervisor E que possuem um authUserId
+    return teamMembers.filter(m => m.isActive && m.authUserId && (hasRole(m, 'GESTOR') || hasRole(m, 'SUPERVISOR')));
   }, [teamMembers]);
 
   useEffect(() => {

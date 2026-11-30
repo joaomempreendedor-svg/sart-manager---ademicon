@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { useApp } from '@/context/AppContext';
 import { SupportMaterialV2, TeamMember } from '@/types';
+import { hasRole } from '@/lib/teamMember';
 import { X, Loader2, Users, Check } from 'lucide-react';
 import {
   Dialog,
@@ -25,7 +26,7 @@ export const SupportMaterialAssignmentModal: React.FC<SupportMaterialAssignmentM
   const { teamMembers, supportMaterialAssignments, assignSupportMaterialToConsultant, unassignSupportMaterialFromConsultant } = useApp();
   const [isSaving, setIsSaving] = useState(false);
 
-  const consultants = useMemo(() => teamMembers.filter(m => m.isActive && (m.roles.includes('CONSULTOR') || m.roles.includes('Prévia') || m.roles.includes('Autorizado'))), [teamMembers]);
+  const consultants = useMemo(() => teamMembers.filter(m => m.isActive && (hasRole(m, 'AUTORIZADO') || hasRole(m, 'PRÉVIA'))), [teamMembers]);
   
   const assignedConsultantIds = useMemo(() => 
     new Set(supportMaterialAssignments.filter(a => a.material_id === material?.id).map(a => a.consultant_id))

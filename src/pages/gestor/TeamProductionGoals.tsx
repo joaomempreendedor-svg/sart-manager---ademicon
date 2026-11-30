@@ -2,6 +2,7 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { useApp } from '@/context/AppContext';
 import { useAuth } from '@/context/AuthContext';
 import { TeamProductionGoal } from '@/types';
+import { hasRole } from '@/lib/teamMember';
 import { Plus, Edit2, Trash2, Users, DollarSign, CalendarDays, Loader2, TrendingUp, Target, CheckCircle2, XCircle, X, Save } from 'lucide-react';
 import ConsultantContributions from '@/components/gestor/ConsultantContributions';
 import toast from 'react-hot-toast';
@@ -36,9 +37,8 @@ const TeamProductionGoals = () => {
   const currentTeamSize = useMemo(() => {
     return teamMembers.filter(member => {
       if (!member.isActive) return false;
-      const roles = (member.roles || []).map(r => (r || '').toUpperCase());
-      // Conta consultores, prévias (com/sem acento) e autorizados ativos
-      return roles.some(role => role === 'CONSULTOR' || role === 'PRÉVIA' || role === 'PREVIA' || role === 'AUTORIZADO');
+      // Conta autorizados (inclui o legado "Consultor") e prévias ativos.
+      return hasRole(member, 'AUTORIZADO') || hasRole(member, 'PRÉVIA');
     }).length;
   }, [teamMembers]);
 

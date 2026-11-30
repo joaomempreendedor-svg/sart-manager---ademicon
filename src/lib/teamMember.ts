@@ -1,35 +1,46 @@
 import { normalizeImportKey } from '@/lib/commissionImport';
 import { TeamMember, TeamRole } from '@/types';
 
-export type HierarchyLevel = 'GESTOR' | 'SUPERVISOR' | 'CONSULTOR' | 'INDICADOR';
+export type HierarchyLevel =
+  | 'GESTOR'
+  | 'SUPERVISOR'
+  | 'AUTORIZADO'
+  | 'PRÉVIA'
+  | 'INDICADOR'
+  | 'SECRETARIA';
 
-export const HIERARCHY_LEVELS: HierarchyLevel[] = ['GESTOR', 'SUPERVISOR', 'CONSULTOR', 'INDICADOR'];
+export const HIERARCHY_LEVELS: HierarchyLevel[] = [
+  'GESTOR',
+  'SUPERVISOR',
+  'AUTORIZADO',
+  'PRÉVIA',
+  'INDICADOR',
+  'SECRETARIA',
+];
 
 export const HIERARCHY_LEVEL_LABELS: Record<HierarchyLevel, string> = {
   GESTOR: 'Gestor',
   SUPERVISOR: 'Supervisor',
-  CONSULTOR: 'Consultor',
+  AUTORIZADO: 'Autorizado',
+  PRÉVIA: 'Prévia',
   INDICADOR: 'Indicador',
+  SECRETARIA: 'Secretaria',
 };
 
-export const ALL_TEAM_ROLES: TeamRole[] = [
-  'PRÉVIA',
-  'AUTORIZADO',
-  'GESTOR',
-  'SECRETARIA',
-  'SUPERVISOR',
-  'INDICADOR',
-];
+/** Cargo e nível são o mesmo campo: a lista de níveis é a lista de cargos. */
+export const ALL_TEAM_ROLES: TeamRole[] = [...HIERARCHY_LEVELS];
 
 const ROLE_ALIASES: Record<string, TeamRole> = {
-  previa: 'PRÉVIA',
-  autorizado: 'AUTORIZADO',
   gestor: 'GESTOR',
-  anjo: 'SUPERVISOR',
-  secretaria: 'SECRETARIA',
-  consultor: 'CONSULTOR',
+  admin: 'GESTOR',
   supervisor: 'SUPERVISOR',
+  anjo: 'SUPERVISOR',
+  autorizado: 'AUTORIZADO',
+  previa: 'PRÉVIA',
   indicador: 'INDICADOR',
+  secretaria: 'SECRETARIA',
+  // Legado: consultor passa a ser Autorizado.
+  consultor: 'AUTORIZADO',
 };
 
 export const normalizeRole = (role: unknown): TeamRole | null =>
@@ -49,12 +60,16 @@ export const hasRole = (member: Pick<TeamMember, 'roles'>, role: string) =>
   normalizeRoles(member.roles).includes(normalizeRole(role) as TeamRole);
 
 export const getHierarchyLevel = (member: Pick<TeamMember, 'hierarchyLevel' | 'roles'>): HierarchyLevel => {
+  const roles = normalizeRoles(member.roles);
+  const fromRoles = HIERARCHY_LEVELS.find(level => roles.includes(level as TeamRole));
+  if (fromRoles) return fromRoles;
   if (member.hierarchyLevel && HIERARCHY_LEVELS.includes(member.hierarchyLevel)) return member.hierarchyLevel;
-  if (hasRole(member, 'SUPERVISOR')) return 'SUPERVISOR';
-  if (hasRole(member, 'INDICADOR')) return 'INDICADOR';
-  if (hasRole(member, 'GESTOR') || hasRole(member, 'ADMIN')) return 'GESTOR';
-  return 'CONSULTOR';
+  return 'AUTORIZADO';
 };
+
+/** Valor único de cargo/nível, já no tipo usado por `roles`. */
+export const getUnifiedRole = (member: Pick<TeamMember, 'hierarchyLevel' | 'roles'>): TeamRole =>
+  getHierarchyLevel(member) as TeamRole;
 
 export const canonicalizeDate = (value?: string) => {
   const match = String(value ?? '').trim().match(/^(\d{4}-\d{2}-\d{2})/);
@@ -80,6 +95,8 @@ export const normalizeTeamMemberRecord = (record: TeamMemberRecord): TeamMember 
   const data = record.data || {};
   const rowId = record.id;
   const storedAuthId = data.authUserId || (typeof data.id === 'string' && data.id !== rowId ? data.id : null);
+  const roles = normalizeRoles(data.roles);
+  const unifiedRole = getUnifiedRole({ hierarchyLevel: data.hierarchyLevel, roles });
 
   return {
     id: rowId,
@@ -87,13 +104,13 @@ export const normalizeTeamMemberRecord = (record: TeamMemberRecord): TeamMember 
     authUserId: storedAuthId || null,
     name: String(data.name || ''),
     email: data.email || '',
-    roles: normalizeRoles(data.roles),
+    roles: roles.length > 0 ? roles : [unifiedRole],
     isActive: data.isActive !== false,
     cpf: record.cpf || data.cpf || '',
     dateOfBirth: canonicalizeDate(data.dateOfBirth),
     phone: data.phone || '',
     address: data.address || '',
-    hierarchyLevel: getHierarchyLevel({ hierarchyLevel: data.hierarchyLevel, roles: normalizeRoles(data.roles) }),
+    hierarchyLevel: unifiedRole,
     parentId: data.parentId || '',
     notifyBirthday: data.notifyBirthday !== false,
     user_id: record.user_id,
@@ -102,18 +119,23 @@ export const normalizeTeamMemberRecord = (record: TeamMemberRecord): TeamMember 
 };
 
 /** Dados persistidos em team_members.data, sem campos derivados do banco. */
-export const buildTeamMemberData = (member: TeamMember) => ({
-  name: member.name,
-  email: member.email || '',
-  roles: normalizeRoles(member.roles),
-  isActive: member.isActive !== false,
-  cpf: member.cpf || '',
-  dateOfBirth: canonicalizeDate(member.dateOfBirth),
-  phone: member.phone || '',
-  address: member.address || '',
-  hierarchyLevel: getHierarchyLevel(member),
-  parentId: member.parentId || '',
-  notifyBirthday: member.notifyBirthday !== false,
-  authUserId: member.authUserId || null,
-  feedbacks: Array.isArray(member.feedbacks) ? member.feedbacks : [],
-});
+export const buildTeamMemberData = (member: TeamMember) => {
+  const roles = normalizeRoles(member.roles);
+  const unifiedRole = getUnifiedRole(member);
+
+  return {
+    name: member.name,
+    email: member.email || '',
+    roles: roles.length > 0 ? roles : [unifiedRole],
+    isActive: member.isActive !== false,
+    cpf: member.cpf || '',
+    dateOfBirth: canonicalizeDate(member.dateOfBirth),
+    phone: member.phone || '',
+    address: member.address || '',
+    hierarchyLevel: unifiedRole,
+    parentId: member.parentId || '',
+    notifyBirthday: member.notifyBirthday !== false,
+    authUserId: member.authUserId || null,
+    feedbacks: Array.isArray(member.feedbacks) ? member.feedbacks : [],
+  };
+};

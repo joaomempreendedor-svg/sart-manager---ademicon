@@ -5,6 +5,7 @@ import { CalendarView } from '@/components/CalendarView';
 import { EventModal } from '@/components/EventModal';
 import { Loader2, Plus, Calendar as CalendarIcon, ChevronLeft, ChevronRight, UserRound, BellRing } from 'lucide-react';
 import { LeadTask, ConsultantEvent, TeamMember } from '@/types';
+import { hasRole } from '@/lib/teamMember';
 import {
   Select,
   SelectContent,
@@ -49,7 +50,7 @@ const CalendarPage = () => {
   const [isNotificationCenterOpen, setIsNotificationCenterOpen] = useState(false);
 
   const consultants = useMemo(() => {
-    return teamMembers.filter(m => m.isActive && (m.roles.includes('CONSULTOR') || m.roles.includes('Prévia') || m.roles.includes('Autorizado')));
+    return teamMembers.filter(m => m.isActive && (hasRole(m, 'AUTORIZADO') || hasRole(m, 'PRÉVIA')));
   }, [teamMembers]);
 
   useEffect(() => {

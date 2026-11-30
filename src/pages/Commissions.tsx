@@ -15,6 +15,7 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { getOverallStatus } from '@/utils/commissionUtils';
 import { canonicalizePointOfSale } from '@/lib/pointOfSale';
+import { hasRole } from '@/lib/teamMember';
 
 const formatCurrency = (value: number) => {
   return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(value);
@@ -662,7 +663,7 @@ export const Commissions = () => {
   const activeMembers = useMemo(() => teamMembers.filter(m => m.isActive), [teamMembers]);
   const consultants = useMemo(
     () => teamMembers
-      .filter(m => m.roles.includes('PRÉVIA') || m.roles.includes('AUTORIZADO'))
+      .filter(m => hasRole(m, 'PRÉVIA') || hasRole(m, 'AUTORIZADO'))
       .sort((a, b) => {
         if (a.isActive !== b.isActive) return a.isActive ? -1 : 1;
         return a.name.localeCompare(b.name, 'pt-BR');
@@ -673,8 +674,8 @@ export const Commissions = () => {
     () => consultants.map(c => ({ value: c.name, label: c.isActive ? c.name : `${c.name} (Inativo)` })),
     [consultants],
   );
-  const managers = activeMembers.filter(m => m.roles.includes('GESTOR'));
-  const supervisors = activeMembers.filter(m => m.roles.includes('SUPERVISOR'));
+  const managers = activeMembers.filter(m => hasRole(m, 'GESTOR'));
+  const supervisors = activeMembers.filter(m => hasRole(m, 'SUPERVISOR'));
 
   const filteredHistory = useMemo(() => {
     const startFilterDate = filterStartDate ? new Date(filterStartDate + 'T00:00:00') : null;

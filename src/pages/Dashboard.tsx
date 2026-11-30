@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { GestorTasksSection } from '@/components/gestor/GestorTasksSection';
+import { hasRole } from '@/lib/teamMember';
 
 const formatCurrency = (value: number) => {
   return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(value);
@@ -73,7 +74,7 @@ export const Dashboard = () => {
 
     const activeTeamMembers = teamMembers.filter(m => m.isActive).length;
     const inactiveTeamMembers = teamMembers.length - activeTeamMembers;
-    const consultors = teamMembers.filter(m => m.isActive && m.roles.includes('CONSULTOR')).length;
+    const authorizedMembers = teamMembers.filter(m => m.isActive && hasRole(m, 'AUTORIZADO')).length;
 
     const completedOnboarding = onboardingSessions.filter(s =>
       s.videos && s.videos.length > 0 && s.videos.every((v: any) => v.is_completed)
@@ -86,7 +87,7 @@ export const Dashboard = () => {
       activeCandidates, withdrawnCandidates, authorizedCandidates, interviewsToday,
       pendingInterview, thisMonthCandidates, totalCommissions, paidCommissions,
       pendingCommissions, totalIncome, totalExpense, balance, thisMonthIncome,
-      thisMonthExpense, activeTeamMembers, inactiveTeamMembers, consultors,
+      thisMonthExpense, activeTeamMembers, inactiveTeamMembers, authorizedMembers,
       completedOnboarding, pendingOnboarding, hiringRate,
       totalProcesses: processes.length,
       totalOnboarding: onboardingSessions.length,
@@ -239,8 +240,8 @@ export const Dashboard = () => {
               </div>
             </div>
             <div className="bg-white dark:bg-slate-800 rounded-2xl border border-gray-200 dark:border-slate-700 p-5">
-              <p className="text-xs font-bold uppercase tracking-wider text-gray-400 mb-2">Consultores ativos</p>
-              <p className="text-3xl font-black text-indigo-600 dark:text-indigo-400">{metrics.consultors}</p>
+              <p className="text-xs font-bold uppercase tracking-wider text-gray-400 mb-2">Autorizados ativos</p>
+              <p className="text-3xl font-black text-indigo-600 dark:text-indigo-400">{metrics.authorizedMembers}</p>
               <p className="text-xs text-gray-400 mt-1">de {metrics.activeTeamMembers} membros ativos</p>
             </div>
             <div className="bg-white dark:bg-slate-800 rounded-2xl border border-gray-200 dark:border-slate-700 p-5">

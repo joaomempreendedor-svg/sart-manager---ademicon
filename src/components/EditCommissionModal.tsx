@@ -21,6 +21,7 @@ import {
 } from '@/components/ui/select';
 import toast from 'react-hot-toast';
 import { canonicalizePointOfSale } from '@/lib/pointOfSale';
+import { hasRole } from '@/lib/teamMember';
 import { Commission, CommissionRule, TeamMember } from '@/types';
 
 interface EditCommissionModalProps {
@@ -102,15 +103,15 @@ export const EditCommissionModal: React.FC<EditCommissionModalProps> = ({
   const activeMembers = useMemo(() => teamMembers.filter(m => m.isActive), [teamMembers]);
   const consultants = useMemo(
     () => teamMembers
-      .filter(m => m.roles.includes('PRÉVIA') || m.roles.includes('AUTORIZADO'))
+      .filter(m => hasRole(m, 'PRÉVIA') || hasRole(m, 'AUTORIZADO'))
       .sort((a, b) => {
         if (a.isActive !== b.isActive) return a.isActive ? -1 : 1;
         return a.name.localeCompare(b.name, 'pt-BR');
       }),
     [teamMembers],
   );
-  const managers = useMemo(() => activeMembers.filter(m => m.roles.includes('GESTOR')), [activeMembers]);
-  const supervisors = useMemo(() => activeMembers.filter(m => m.roles.includes('SUPERVISOR')), [activeMembers]);
+  const managers = useMemo(() => activeMembers.filter(m => hasRole(m, 'GESTOR')), [activeMembers]);
+  const supervisors = useMemo(() => activeMembers.filter(m => hasRole(m, 'SUPERVISOR')), [activeMembers]);
   const pvOptions = useMemo(
     () => Array.from(new Set(pvs.map(pv => canonicalizePointOfSale(pv)).filter(Boolean))).sort((a, b) => a.localeCompare(b, 'pt-BR')),
     [pvs],

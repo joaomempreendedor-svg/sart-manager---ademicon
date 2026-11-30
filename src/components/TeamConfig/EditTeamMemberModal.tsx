@@ -1,9 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import { X, Save, Loader2, Mail, CalendarDays, User, Shield, Crown, Network, UserCheck } from 'lucide-react'; // Adicionado UserCheck
-import { TeamMember, TeamRole } from '@/types';
+import { Save, Loader2, Mail, CalendarDays } from 'lucide-react';
+import { TeamMember } from '@/types';
 import { formatCpf } from '@/utils/authUtils';
 import {
-  ALL_TEAM_ROLES,
   canonicalizeDate,
   getHierarchyLevel,
   HIERARCHY_LEVEL_LABELS,
@@ -37,9 +36,8 @@ export const EditTeamMemberModal: React.FC<EditTeamMemberModalProps> = ({ isOpen
   const [editingPhone, setEditingPhone] = useState('');
   const [editingAddress, setEditingAddress] = useState('');
   const [editingDateOfBirth, setEditingDateOfBirth] = useState('');
-  const [editingLevel, setEditingLevel] = useState<HierarchyLevel>('CONSULTOR');
+  const [editingLevel, setEditingLevel] = useState<HierarchyLevel>('AUTORIZADO');
   const [editingNotifyBirthday, setEditingNotifyBirthday] = useState(true);
-  const [editingRoles, setEditingRoles] = useState<TeamRole[]>([]);
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState('');
 
@@ -53,17 +51,9 @@ export const EditTeamMemberModal: React.FC<EditTeamMemberModalProps> = ({ isOpen
       setEditingDateOfBirth(canonicalizeDate(member.dateOfBirth));
       setEditingLevel(getHierarchyLevel(member));
       setEditingNotifyBirthday(member.notifyBirthday !== false);
-      setEditingRoles(member.roles);
       setError('');
     }
   }, [isOpen, member]);
-
-  const handleRoleChange = (role: TeamRole) => {
-    const updatedRoles = editingRoles.includes(role)
-      ? editingRoles.filter(r => r !== role)
-      : [...editingRoles, role];
-    setEditingRoles(updatedRoles);
-  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -71,8 +61,8 @@ export const EditTeamMemberModal: React.FC<EditTeamMemberModalProps> = ({ isOpen
 
     if (!member) return;
 
-    if (!editingName.trim() || !editingEmail.trim() || editingRoles.length === 0 || !editingCpf.trim()) {
-      setError("Nome, E-mail, CPF e pelo menos um cargo são obrigatórios.");
+    if (!editingName.trim() || !editingEmail.trim() || !editingCpf.trim()) {
+      setError("Nome, E-mail e CPF são obrigatórios.");
       return;
     }
     if (editingCpf.replace(/\D/g, '').length !== 11) {
@@ -89,7 +79,7 @@ export const EditTeamMemberModal: React.FC<EditTeamMemberModalProps> = ({ isOpen
         cpf: cleanedCpf,
         phone: editingPhone,
         address: editingAddress.trim(),
-        roles: editingRoles,
+        roles: [editingLevel],
         dateOfBirth: canonicalizeDate(editingDateOfBirth),
         hierarchyLevel: editingLevel,
         notifyBirthday: editingNotifyBirthday,
@@ -104,16 +94,6 @@ export const EditTeamMemberModal: React.FC<EditTeamMemberModalProps> = ({ isOpen
     }
   };
 
-  const getRoleIcon = (role: TeamRole) => {
-    switch(role) {
-        case 'GESTOR': return <Crown className="w-4 h-4 text-blue-500" />;
-        case 'SUPERVISOR': return <Network className="w-4 h-4 text-purple-500" />;
-        case 'AUTORIZADO': return <Shield className="w-4 h-4 text-green-500" />;
-        case 'SECRETARIA': return <UserCheck className="w-4 h-4 text-purple-500" />; // Ícone para SECRETARIA
-        default: return <User className="w-4 h-4 text-gray-500" />;
-    }
-  };
-
   if (!isOpen || !member) return null;
 
   return (
@@ -122,7 +102,7 @@ export const EditTeamMemberModal: React.FC<EditTeamMemberModalProps> = ({ isOpen
         <DialogHeader>
           <DialogTitle>Editar Membro: {member.name}</DialogTitle>
           <DialogDescription>
-            Atualize as informações e cargos de {member.name}.
+            Atualize as informações e o cargo/nível de {member.name}.
           </DialogDescription>
         </DialogHeader>
         
@@ -198,7 +178,7 @@ export const EditTeamMemberModal: React.FC<EditTeamMemberModalProps> = ({ isOpen
               </div>
             </div>
             <div>
-              <Label htmlFor="editingLevel">Nível na hierarquia</Label>
+              <Label htmlFor="editingLevel">Cargo / Nível</Label>
               <select
                 id="editingLevel"
                 value={editingLevel}
@@ -209,6 +189,9 @@ export const EditTeamMemberModal: React.FC<EditTeamMemberModalProps> = ({ isOpen
                   <option key={level} value={level}>{HIERARCHY_LEVEL_LABELS[level]}</option>
                 ))}
               </select>
+              <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                Cargo e nível são o mesmo campo. Alterá-lo não modifica o acesso de quem já possui login.
+              </p>
             </div>
             <label className="flex cursor-pointer items-center gap-2 rounded-lg bg-amber-50 p-3 text-sm text-amber-800 dark:bg-amber-900/20 dark:text-amber-200">
               <input
@@ -219,22 +202,6 @@ export const EditTeamMemberModal: React.FC<EditTeamMemberModalProps> = ({ isOpen
               />
               Notificar aniversário deste membro
             </label>
-            <div>
-              <Label>Cargos / Funções</Label>
-              <div className="grid grid-cols-2 gap-2">
-                {ALL_TEAM_ROLES.map(role => (
-                  <label key={role} className="flex items-center space-x-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={editingRoles.includes(role)}
-                      onChange={() => handleRoleChange(role)}
-                      className="h-4 w-4 rounded border-gray-300 text-brand-600 focus:ring-brand-500"
-                    />
-                    <span className="text-sm text-gray-700 dark:text-gray-300">{role}</span>
-                  </label>
-                ))}
-              </div>
-            </div>
             {error && <p className="text-red-500 text-sm mt-2">{error}</p>}
           </div>
           <DialogFooter className="mt-4 pt-4 border-t border-gray-100 dark:border-slate-700 flex-col sm:flex-row">

@@ -5,10 +5,10 @@ import { Plus, Trash2, User, Shield, Crown, Network, Edit2, Save, X, Archive, Us
 import { TeamMember, TeamRole } from '@/types';
 import { formatCpf, generateRandomPassword } from '@/utils/authUtils';
 import {
-  ALL_TEAM_ROLES,
   canonicalizeDate,
   formatDateOfBirth,
   getHierarchyLevel,
+  hasRole,
   HIERARCHY_LEVEL_LABELS,
   HIERARCHY_LEVELS,
   HierarchyLevel,
@@ -33,8 +33,7 @@ export const TeamConfig = ({ embedded = false }: TeamConfigProps) => {
   const [newEmail, setNewEmail] = useState('');
   const [newCpf, setNewCpf] = useState('');
   const [newDateOfBirth, setNewDateOfBirth] = useState('');
-  const [newRoles, setNewRoles] = useState<TeamRole[]>([]);
-  const [newLevel, setNewLevel] = useState<HierarchyLevel>('CONSULTOR');
+  const [newLevel, setNewLevel] = useState<HierarchyLevel>('AUTORIZADO');
   const [generatedPassword, setGeneratedPassword] = useState(generateRandomPassword());
   const [isAdding, setIsAdding] = useState(false);
   const [copiedPassword, setCopiedPassword] = useState(false);
@@ -54,13 +53,6 @@ export const TeamConfig = ({ embedded = false }: TeamConfigProps) => {
   const [birthFrom, setBirthFrom] = useState('');
   const [birthTo, setBirthTo] = useState('');
 
-  const handleRoleChange = (role: TeamRole, currentRoles: TeamRole[], setRoles: React.Dispatch<React.SetStateAction<TeamRole[]>>) => {
-    const updatedRoles = currentRoles.includes(role)
-      ? currentRoles.filter(r => r !== role)
-      : [...currentRoles, role];
-    setRoles(updatedRoles);
-  };
-
   const handleGeneratePassword = () => {
     setGeneratedPassword(generateRandomPassword());
     setCopiedPassword(false);
@@ -78,8 +70,8 @@ export const TeamConfig = ({ embedded = false }: TeamConfigProps) => {
       toast.error("Você precisa estar logado como gestor para adicionar membros.");
       return;
     }
-    if (!newName.trim() || !newEmail.trim() || newRoles.length === 0 || !newCpf.trim()) {
-      toast.error("Nome, E-mail, CPF e pelo menos um cargo são obrigatórios.");
+    if (!newName.trim() || !newEmail.trim() || !newCpf.trim()) {
+      toast.error("Nome, E-mail e CPF são obrigatórios.");
       return;
     }
     if (newCpf.replace(/\D/g, '').length !== 11) {
@@ -95,7 +87,7 @@ export const TeamConfig = ({ embedded = false }: TeamConfigProps) => {
         name: newName.trim(),
         email: newEmail.trim(),
         cpf: cleanedCpf,
-        roles: newRoles,
+        roles: [newLevel],
         isActive: true,
         dateOfBirth: canonicalizeDate(newDateOfBirth),
         hierarchyLevel: newLevel,
@@ -121,8 +113,7 @@ export const TeamConfig = ({ embedded = false }: TeamConfigProps) => {
       setNewEmail('');
       setNewCpf('');
       setNewDateOfBirth('');
-      setNewRoles([]);
-      setNewLevel('CONSULTOR');
+      setNewLevel('AUTORIZADO');
       setGeneratedPassword(generateRandomPassword());
       setIsAddFormCollapsed(true);
     } catch (error: any) {
@@ -162,7 +153,7 @@ export const TeamConfig = ({ embedded = false }: TeamConfigProps) => {
   };
 
   const handleResetPassword = async (member: TeamMember) => {
-    if (member.roles.includes('GESTOR')) {
+    if (hasRole(member, 'GESTOR')) {
       toast.error("A senha de gestores não pode ser resetada aqui por segurança. O próprio gestor deve usar a opção 'Esqueci minha senha' na tela de login.");
       return;
     }
@@ -257,17 +248,12 @@ export const TeamConfig = ({ embedded = false }: TeamConfigProps) => {
     <li key={member.id} className={`p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between hover:bg-gray-50 dark:hover:bg-slate-700/30 transition group ${!member.isActive ? 'opacity-75' : ''}`}>
       <div className="flex items-center space-x-4 flex-1 flex-wrap">
         <div className="w-10 h-10 rounded-full bg-gray-100 dark:bg-slate-700 flex items-center justify-center text-gray-500 dark:text-gray-400">
-          {member.roles && member.roles.length > 0 ? getRoleIcon(member.roles[0]) : <User className="w-4 h-4 text-gray-500" />}
+          {getRoleIcon(getHierarchyLevel(member))}
         </div>
         <div>
           <p className="font-medium text-gray-900 dark:text-white">{member.name}</p>
           <div className="flex flex-wrap gap-1 mt-1">
-            {member.roles.map(role => (
-              <span key={role} className={`text-xs px-2 py-0.5 rounded-full font-medium ${getRoleBadge(role)}`}>
-                {role}
-              </span>
-            ))}
-            <span className="text-xs px-2 py-0.5 rounded-full font-medium bg-brand-100 text-brand-800 dark:bg-brand-900/40 dark:text-brand-300">
+            <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${getRoleBadge(getHierarchyLevel(member))}`}>
               {HIERARCHY_LEVEL_LABELS[getHierarchyLevel(member)]}
             </span>
             {member.notifyBirthday === false && (
@@ -383,24 +369,9 @@ export const TeamConfig = ({ embedded = false }: TeamConfigProps) => {
                         </div>
                     </div>
                     <div>
-                        <label className="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-2">Cargos / Funções</label>
-                        <div className="space-y-2">
-                          {ALL_TEAM_ROLES.map(role => (
-                              <label key={role} className="flex items-center space-x-2 cursor-pointer">
-                                  <input 
-                                      type="checkbox"
-                                      checked={newRoles.includes(role)}
-                                      onChange={() => handleRoleChange(role, newRoles, setNewRoles)}
-                                      className="h-4 w-4 rounded border-gray-300 text-brand-600 focus:ring-brand-500"
-                                  />
-                                  <span className="text-sm text-gray-700 dark:text-gray-300">{role}</span>
-                              </label>
-                          ))}
-                        </div>
-                    </div>
-                    <div>
-                        <label className="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-2">Nível na hierarquia</label>
+                        <label htmlFor="newLevel" className="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-2">Cargo / Nível</label>
                         <select
+                          id="newLevel"
                           value={newLevel}
                           onChange={e => setNewLevel(e.target.value as HierarchyLevel)}
                           className="w-full border border-gray-300 dark:border-slate-600 rounded-lg p-2 text-sm bg-white dark:bg-slate-700 text-gray-900 dark:text-white"
@@ -409,6 +380,9 @@ export const TeamConfig = ({ embedded = false }: TeamConfigProps) => {
                             <option key={level} value={level}>{HIERARCHY_LEVEL_LABELS[level]}</option>
                           ))}
                         </select>
+                        <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                          Cargo e nível são o mesmo campo. Alterá-lo não modifica o acesso de quem já possui login.
+                        </p>
                     </div>
                     <button type="submit" disabled={isAdding} className="w-full flex items-center justify-center space-x-2 bg-brand-600 hover:bg-brand-700 text-white py-2 rounded-lg transition font-medium disabled:opacity-50">
                         {isAdding ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
@@ -429,7 +403,7 @@ export const TeamConfig = ({ embedded = false }: TeamConfigProps) => {
                         type="text"
                         value={searchTerm}
                         onChange={event => setSearchTerm(event.target.value)}
-                        placeholder="Buscar por nome, e-mail, CPF, telefone, cargo ou nível..."
+                        placeholder="Buscar por nome, e-mail, CPF, telefone ou cargo/nível..."
                         className="w-full rounded-lg border border-gray-300 dark:border-slate-600 bg-white dark:bg-slate-700 py-2 pl-9 pr-9 text-sm text-gray-900 dark:text-white placeholder:text-gray-400 focus:border-brand-500 focus:ring-brand-500"
                       />
                       {searchTerm && (

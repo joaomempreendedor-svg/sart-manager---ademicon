@@ -36,6 +36,7 @@ import { WithdrawalReasonModal, WithdrawalReasonSelection } from '@/components/g
 import { useDebouncedCallback } from '@/hooks/useDebouncedCallback';
 import { highlightText } from '@/lib/utils';
 import { Candidate, HiringPipelineColumn, HiringPipelineStageKey } from '@/types';
+import { hasRole } from '@/lib/teamMember';
 import { buildCandidateStageUpdates, buildCandidateTimeline, getCandidateStageKey, getHiringStageLabel, normalizeHiringPipelineColumns } from '@/lib/hiringPipeline';
 
 const STAGE_PREREQUISITES: Partial<Record<HiringPipelineStageKey, HiringPipelineStageKey[]>> = {
@@ -554,10 +555,10 @@ const HiringPipeline = () => {
   const responsibleMembersForModal = useMemo(() => {
     return teamMembers.filter((member) =>
       member.isActive && (
-        member.roles.includes('GESTOR') ||
-        member.roles.includes('CONSULTOR') ||
-        member.roles.includes('SUPERVISOR') ||
-        member.roles.includes('SECRETARIA')
+        hasRole(member, 'GESTOR') ||
+        hasRole(member, 'AUTORIZADO') ||
+        hasRole(member, 'SUPERVISOR') ||
+        hasRole(member, 'SECRETARIA')
       ),
     );
   }, [teamMembers]);

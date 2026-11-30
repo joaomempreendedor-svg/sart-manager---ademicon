@@ -38,7 +38,7 @@ export const ConsultantCredentialsModal: React.FC<ConsultantCredentialsModalProp
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black bg-opacity-50 backdrop-blur-sm">
       <div className="bg-white dark:bg-slate-800 rounded-xl shadow-xl w-full max-w-md overflow-hidden animate-fade-in border border-gray-200 dark:border-slate-700">
         <div className="px-6 py-4 border-b border-gray-100 dark:border-slate-700 flex justify-between items-center bg-gray-50 dark:bg-slate-700/50">
-          <h3 className="font-semibold text-lg text-gray-900 dark:text-white">Credenciais do Consultor</h3>
+          <h3 className="font-semibold text-lg text-gray-900 dark:text-white">Credenciais de acesso</h3>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200">
             <X className="w-5 h-5" />
           </button>
@@ -60,11 +60,11 @@ export const ConsultantCredentialsModal: React.FC<ConsultantCredentialsModalProp
             </p>
             {wasExistingUser ? (
               <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
-                A senha deste consultor foi **resetada** para a senha temporária abaixo. Ele será solicitado a trocá-la no primeiro acesso.
+                A senha deste membro foi **resetada** para a senha temporária abaixo. Ele será solicitado a trocá-la no primeiro acesso.
               </p>
             ) : (
               <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
-                Use as credenciais abaixo para o primeiro acesso. O consultor será solicitado a trocar a senha.
+                Use as credenciais abaixo para o primeiro acesso. A pessoa será solicitada a trocar a senha.
               </p>
             )}
           </div>

@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { useApp } from '@/context/AppContext';
 import { useAuth } from '@/context/AuthContext';
 import { CrmLead, LeadTask, TeamMember } from '@/types';
+import { hasRole } from '@/lib/teamMember';
 import { X, Save, Loader2, Calendar, Clock, MessageSquare, Users, CheckCircle2, XCircle } from 'lucide-react';
 import {
   Dialog,
@@ -44,7 +45,7 @@ export const ScheduleMeetingModal: React.FC<ScheduleMeetingModalProps> = ({ isOp
   const [error, setError] = useState('');
 
   const managers = useMemo(() => {
-    return teamMembers.filter(m => m.isActive && m.roles.includes('Gestor'));
+    return teamMembers.filter(m => m.isActive && hasRole(m, 'GESTOR'));
   }, [teamMembers]);
 
   useEffect(() => {

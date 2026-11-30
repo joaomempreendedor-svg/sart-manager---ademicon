@@ -15,6 +15,7 @@ import toast from 'react-hot-toast';
 import { AddScreeningCandidateModal } from '@/components/gestor/AddScreeningCandidateModal';
 import { ImportCandidatesModal } from '@/components/gestor/ImportCandidatesModal'; // NOVO: Importar o modal de importação
 import { Candidate } from '@/types'; // Importar o tipo Candidate
+import { hasRole } from '@/lib/teamMember';
 
 const CandidateScreening = () => {
   const { user, isLoading: isAuthLoading } = useAuth();
@@ -300,14 +301,14 @@ const CandidateScreening = () => {
         isOpen={isAddModalOpen}
         onClose={() => setIsAddModalOpen(false)}
         origins={hiringOrigins}
-        responsibleMembers={teamMembers.filter(m => m.isActive && (m.roles.includes('Gestor') || m.roles.includes('Anjo')))}
+        responsibleMembers={teamMembers.filter(m => m.isActive && (hasRole(m, 'GESTOR') || hasRole(m, 'SUPERVISOR')))}
       />
       {/* NOVO: Modal de Importação */}
       <ImportCandidatesModal
         isOpen={isImportModalOpen}
         onClose={() => setIsImportModalOpen(false)}
         origins={hiringOrigins}
-        responsibleMembers={teamMembers.filter(m => m.isActive && (m.roles.includes('Gestor') || m.roles.includes('Anjo')))}
+        responsibleMembers={teamMembers.filter(m => m.isActive && (hasRole(m, 'GESTOR') || hasRole(m, 'SUPERVISOR')))}
         onImport={handleImportCandidates}
       />
     </div>

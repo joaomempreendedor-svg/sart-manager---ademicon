@@ -87,7 +87,7 @@ const PublicColdCallTV = () => {
         .map((row: any) => ({
           id: row.id,
           name: String(row.name || ''),
-          roles: ['CONSULTOR'],
+          roles: ['AUTORIZADO'],
           isActive: row.is_active !== false,
           consultantKey: row.user_id,
         }))

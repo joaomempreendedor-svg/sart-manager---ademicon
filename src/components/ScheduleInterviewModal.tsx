@@ -2,6 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { useApp } from '@/context/AppContext';
 import { Candidate, InterviewScores } from '@/types';
 import { buildCandidateStageUpdates } from '@/lib/hiringPipeline';
+import { hasRole } from '@/lib/teamMember';
 
 import { X, Save, Loader2, User, Phone, Calendar as CalendarIcon, CheckCircle2, Users, MapPin } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
@@ -32,8 +33,8 @@ export const ScheduleInterviewModal: React.FC<ScheduleInterviewModalProps> = ({ 
   const [savedCandidate, setSavedCandidate] = useState<Candidate | null>(null);
 
   const responsibleMembers = useMemo(() => {
-    // Filtra apenas membros ativos que são GESTOR ou ANJO (em maiúsculas)
-    return teamMembers.filter(m => m.isActive && (m.roles.includes('GESTOR') || m.roles.includes('SUPERVISOR')));
+    // Filtra apenas membros ativos que são Gestor ou Supervisor.
+    return teamMembers.filter(m => m.isActive && (hasRole(m, 'GESTOR') || hasRole(m, 'SUPERVISOR')));
   }, [teamMembers]);
 
   const resetForm = () => {

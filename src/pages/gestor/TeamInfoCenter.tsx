@@ -118,8 +118,10 @@ const findMemberByConsultant = (consultant: string, members: TeamMember[]) => {
 const LEVEL_CHIP_CLASSES: Record<HierarchyLevel, string> = {
   GESTOR: 'bg-brand-100 text-brand-700 dark:bg-brand-900/30 dark:text-brand-300',
   SUPERVISOR: 'bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-300',
-  CONSULTOR: 'bg-slate-100 text-slate-700 dark:bg-slate-700 dark:text-slate-200',
+  AUTORIZADO: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300',
+  PRÉVIA: 'bg-sky-100 text-sky-700 dark:bg-sky-900/30 dark:text-sky-300',
   INDICADOR: 'bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-300',
+  SECRETARIA: 'bg-rose-100 text-rose-700 dark:bg-rose-900/30 dark:text-rose-300',
 };
 
 const TEAM_ACCENTS = [
@@ -226,6 +228,7 @@ const MemberEditDialog: React.FC<MemberEditDialogProps> = ({ member, members, on
         address: address.trim(),
         dateOfBirth,
         notifyBirthday,
+        roles: [hierarchyLevel],
         hierarchyLevel,
         parentId,
       });
@@ -240,7 +243,7 @@ const MemberEditDialog: React.FC<MemberEditDialogProps> = ({ member, members, on
         <DialogHeader>
           <DialogTitle>Editar informações do membro</DialogTitle>
           <DialogDescription>
-            Atualize os dados de contato, o nível na hierarquia e a posição deste membro na equipe.
+            Atualize os dados de contato, o cargo/nível e a posição deste membro na equipe.
           </DialogDescription>
         </DialogHeader>
 
@@ -288,7 +291,7 @@ const MemberEditDialog: React.FC<MemberEditDialogProps> = ({ member, members, on
               <Input id="team-info-birth" type="date" value={dateOfBirth} onChange={event => setDateOfBirth(event.target.value)} />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="team-info-level">Nível do membro</Label>
+              <Label htmlFor="team-info-level">Cargo / Nível</Label>
               <select
                 id="team-info-level"
                 value={hierarchyLevel}
@@ -299,6 +302,9 @@ const MemberEditDialog: React.FC<MemberEditDialogProps> = ({ member, members, on
                   <option key={level} value={level}>{LEVEL_LABELS[level]}</option>
                 ))}
               </select>
+              <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                Cargo e nível são o mesmo campo. Alterá-lo não modifica o acesso de quem já possui login.
+              </p>
             </div>
             <div className="space-y-2 sm:col-span-2">
               <Label htmlFor="team-info-parent">Superior imediato</Label>
@@ -507,6 +513,7 @@ export const TeamInfoCenter = () => {
       indicadores: members.filter(member => getLevel(member) === 'INDICADOR').length,
       autorizados: counts.autorizados,
       previas: counts.previas,
+      secretarias: members.filter(member => getLevel(member) === 'SECRETARIA').length,
       aniversariosNoMes: members.filter(member => {
         const birth = member.dateOfBirth?.trim();
         return member.notifyBirthday !== false && birth && Number(birth.slice(5, 7)) === currentMonth;
@@ -855,7 +862,7 @@ export const TeamInfoCenter = () => {
               { label: 'Membros ativos', value: statistics.total, icon: Users },
               { label: 'Gestores', value: statistics.gestores, icon: UserRound },
               { label: 'Supervisores', value: statistics.supervisores, icon: Network },
-              { label: 'Consultores', value: members.filter(member => getLevel(member) === 'CONSULTOR').length, icon: UserRound },
+              { label: 'Secretaria', value: statistics.secretarias, icon: UserRound },
               { label: 'Indicadores', value: statistics.indicadores, icon: Network },
               { label: 'Autorizados', value: statistics.autorizados, icon: Check },
               { label: 'Prévias', value: statistics.previas, icon: Target },
@@ -876,7 +883,7 @@ export const TeamInfoCenter = () => {
             <Input
               value={searchTerm}
               onChange={event => setSearchTerm(event.target.value)}
-              placeholder="Buscar por nome, telefone, e-mail, endereço ou nível..."
+              placeholder="Buscar por nome, telefone, e-mail, endereço ou cargo/nível..."
               className="pl-9"
             />
           </div>
@@ -988,7 +995,7 @@ export const TeamInfoCenter = () => {
                 <thead className="bg-gray-50 text-xs uppercase text-gray-500 dark:bg-slate-900 dark:text-gray-400">
                   <tr>
                     <th className="px-5 py-3">Membro</th>
-                    <th className="px-5 py-3">Nível</th>
+                    <th className="px-5 py-3">Cargo / Nível</th>
                     <th className="px-5 py-3 text-right">Cotas</th>
                     <th className="px-5 py-3 text-right">Produção</th>
                     <th className="px-5 py-3 text-right">Ticket médio</th>
@@ -1048,7 +1055,7 @@ export const TeamInfoCenter = () => {
             <div>
               <h2 className="text-xl font-black text-gray-900 dark:text-white">Estrutura da Equipe SART</h2>
               <p className="mt-1 max-w-3xl text-sm text-gray-500 dark:text-gray-400">
-                Todas as equipes abaixo compõem a produção da Equipe SART, administrada por João. ANJO e SUPERVISOR são o mesmo nível e aparecem apenas como Supervisor.
+                Todas as equipes abaixo compõem a produção da Equipe SART, administrada por João. O cargo e o nível são o mesmo campo: Gestor, Supervisor, Autorizado, Prévia, Indicador ou Secretaria.
               </p>
             </div>
             {canEdit && (

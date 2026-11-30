@@ -3,6 +3,7 @@ import { useApp } from '@/context/AppContext';
 import { useAuth } from '@/context/AuthContext';
 import { Upload, Search, FileText, Image as ImageIcon, Trash2, Download, Plus, Loader2, Link as LinkIcon, MessageSquare, Users, ToggleLeft, ToggleRight, CheckCircle2, XCircle, BookOpen, Eye } from 'lucide-react';
 import { SupportMaterialV2, SupportMaterialContentType } from '@/types';
+import { hasRole } from '@/lib/teamMember';
 import { SupportMaterialAssignmentModal } from '@/components/SupportMaterialAssignmentModal';
 import toast from 'react-hot-toast';
 import {
@@ -168,7 +169,7 @@ export const Materials = () => {
     }
   };
 
-  const allConsultants = useMemo(() => teamMembers.filter(m => m.isActive && (m.roles.includes('CONSULTOR') || m.roles.includes('PRÉVIA') || m.roles.includes('AUTORIZADO'))), [teamMembers]);
+  const allConsultants = useMemo(() => teamMembers.filter(m => m.isActive && (hasRole(m, 'AUTORIZADO') || hasRole(m, 'PRÉVIA'))), [teamMembers]);
 
   const filteredMaterials = useMemo(() => {
     let materialsToDisplay = supportMaterialsV2;
