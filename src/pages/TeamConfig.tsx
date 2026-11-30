@@ -1,7 +1,7 @@
 import React, { useState, useCallback, useMemo } from 'react';
 import { useApp } from '@/context/AppContext';
 import { useAuth } from '@/context/AuthContext';
-import { Plus, Trash2, User, Shield, Crown, Network, Edit2, Save, X, Archive, UserCheck, Loader2, Copy, RefreshCw, KeyRound, Mail, CalendarPlus, CalendarDays, ChevronDown, ChevronUp } from 'lucide-react';
+import { Plus, Trash2, User, Shield, Crown, Network, Edit2, Save, X, Archive, UserCheck, Loader2, Copy, RefreshCw, KeyRound, Mail, CalendarPlus, CalendarDays, ChevronDown, ChevronUp, Search } from 'lucide-react';
 import { TeamMember, TeamRole } from '@/types';
 import { formatCpf, generateRandomPassword } from '@/utils/authUtils';
 import {
@@ -50,6 +50,9 @@ export const TeamConfig = ({ embedded = false }: TeamConfigProps) => {
   const [teamMemberToRecordInterview, setTeamMemberToRecordInterview] = useState<TeamMember | null>(null);
 
   const [isAddFormCollapsed, setIsAddFormCollapsed] = useState(true);
+  const [searchTerm, setSearchTerm] = useState('');
+  const [birthFrom, setBirthFrom] = useState('');
+  const [birthTo, setBirthTo] = useState('');
 
   const handleRoleChange = (role: TeamRole, currentRoles: TeamRole[], setRoles: React.Dispatch<React.SetStateAction<TeamRole[]>>) => {
     const updatedRoles = currentRoles.includes(role)
@@ -221,12 +224,94 @@ export const TeamConfig = ({ embedded = false }: TeamConfigProps) => {
     return [...teamMembers].sort((a, b) => a.name.localeCompare(b.name));
   }, [teamMembers]);
 
+  const filteredTeamMembers = useMemo(() => {
+    const term = searchTerm.trim().toLowerCase();
+    return sortedTeamMembers.filter(member => {
+      if (birthFrom && (!member.dateOfBirth || member.dateOfBirth < birthFrom)) return false;
+      if (birthTo && (!member.dateOfBirth || member.dateOfBirth > birthTo)) return false;
+      if (!term) return true;
+      return [
+        member.name,
+        member.email,
+        member.cpf,
+        formatCpf(member.cpf || ''),
+        member.phone,
+        member.address,
+        ...member.roles,
+        HIERARCHY_LEVEL_LABELS[getHierarchyLevel(member)],
+      ].some(value => String(value || '').toLowerCase().includes(term));
+    });
+  }, [sortedTeamMembers, searchTerm, birthFrom, birthTo]);
+
+  const activeMembers = filteredTeamMembers.filter(member => member.isActive !== false);
+  const inactiveMembers = filteredTeamMembers.filter(member => member.isActive === false);
+
   const freshMemberToEdit = memberToEdit
     ? teamMembers.find(member => member.id === memberToEdit.id) || memberToEdit
     : null;
   const freshInterviewMember = teamMemberToRecordInterview
     ? teamMembers.find(member => member.id === teamMemberToRecordInterview.id) || teamMemberToRecordInterview
     : null;
+
+  const renderMemberRow = (member: TeamMember) => (
+    <li key={member.id} className={`p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between hover:bg-gray-50 dark:hover:bg-slate-700/30 transition group ${!member.isActive ? 'opacity-75' : ''}`}>
+      <div className="flex items-center space-x-4 flex-1 flex-wrap">
+        <div className="w-10 h-10 rounded-full bg-gray-100 dark:bg-slate-700 flex items-center justify-center text-gray-500 dark:text-gray-400">
+          {member.roles && member.roles.length > 0 ? getRoleIcon(member.roles[0]) : <User className="w-4 h-4 text-gray-500" />}
+        </div>
+        <div>
+          <p className="font-medium text-gray-900 dark:text-white">{member.name}</p>
+          <div className="flex flex-wrap gap-1 mt-1">
+            {member.roles.map(role => (
+              <span key={role} className={`text-xs px-2 py-0.5 rounded-full font-medium ${getRoleBadge(role)}`}>
+                {role}
+              </span>
+            ))}
+            <span className="text-xs px-2 py-0.5 rounded-full font-medium bg-brand-100 text-brand-800 dark:bg-brand-900/40 dark:text-brand-300">
+              {HIERARCHY_LEVEL_LABELS[getHierarchyLevel(member)]}
+            </span>
+            {member.notifyBirthday === false && (
+              <span className="text-xs px-2 py-0.5 rounded-full font-medium bg-gray-100 text-gray-600 dark:bg-slate-700 dark:text-gray-300">
+                Sem aviso de aniversário
+              </span>
+            )}
+          </div>
+          <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">Email: {member.email || 'Não informado'}</p>
+          {member.cpf && <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">CPF: {formatCpf(member.cpf)}</p>}
+          {member.phone && <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">Telefone: {member.phone}</p>}
+          {member.address && <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">Endereço: {member.address}</p>}
+          {member.dateOfBirth && (
+            <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">Nascimento: {formatDateOfBirth(member.dateOfBirth)}</p>
+          )}
+        </div>
+      </div>
+      <div className="flex items-center space-x-1 mt-2 sm:mt-0 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity flex-wrap justify-end">
+        <button
+          onClick={(e) => { e.stopPropagation(); handleOpenRecordInterviewModal(member); }}
+          className="p-2 rounded-full text-gray-400 hover:text-brand-500 hover:bg-brand-50 dark:hover:bg-brand-900/20"
+          title="Registrar Entrevista"
+        >
+          <CalendarPlus className="w-4 h-4" />
+        </button>
+        <button onClick={() => handleResetPassword(member)} className="p-2 rounded-full text-gray-400 hover:text-orange-500 hover:bg-orange-50 dark:hover:bg-orange-900/20" title="Resetar Senha">
+          <KeyRound className="w-4 h-4" />
+        </button>
+        <button onClick={() => handleToggleActive(member)} className={`p-2 rounded-full ${member.isActive ? 'text-gray-400 hover:text-yellow-600 hover:bg-yellow-50 dark:hover:bg-yellow-900/20' : 'text-gray-400 hover:text-green-600 hover:bg-green-50 dark:hover:bg-green-900/20'}`} title={member.isActive ? 'Inativar' : 'Ativar'}>
+          <Archive className="w-4 h-4" />
+        </button>
+        <button onClick={() => handleOpenEditModal(member)} className="p-2 text-gray-400 hover:text-blue-500 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded-full" title="Editar">
+          <Edit2 className="w-4 h-4" />
+        </button>
+        <button
+          onClick={() => handleDelete(member.id)}
+          className="p-2 text-gray-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-full"
+          title="Excluir"
+        >
+          <Trash2 className="w-5 h-5" />
+        </button>
+      </div>
+    </li>
+  );
 
   return (
     <div className={embedded ? '' : 'p-4 sm:p-8 min-h-screen bg-gray-50 dark:bg-slate-900'}>
@@ -335,77 +420,90 @@ export const TeamConfig = ({ embedded = false }: TeamConfigProps) => {
 
           <div className="bg-white dark:bg-slate-800 rounded-xl border border-gray-200 dark:border-slate-700 shadow-sm overflow-hidden">
               <div className="px-6 py-4 border-b border-gray-200 dark:border-slate-700 bg-gray-50 dark:bg-slate-700/50">
+                <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
                   <h3 className="font-semibold text-gray-900 dark:text-white">Membros da Equipe ({sortedTeamMembers.length})</h3>
+                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                    <div className="relative w-full sm:w-72">
+                      <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+                      <input
+                        type="text"
+                        value={searchTerm}
+                        onChange={event => setSearchTerm(event.target.value)}
+                        placeholder="Buscar por nome, e-mail, CPF, telefone, cargo ou nível..."
+                        className="w-full rounded-lg border border-gray-300 dark:border-slate-600 bg-white dark:bg-slate-700 py-2 pl-9 pr-9 text-sm text-gray-900 dark:text-white placeholder:text-gray-400 focus:border-brand-500 focus:ring-brand-500"
+                      />
+                      {searchTerm && (
+                        <button
+                          type="button"
+                          onClick={() => setSearchTerm('')}
+                          className="absolute right-2 top-1/2 -translate-y-1/2 rounded-full p-1 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200"
+                          title="Limpar busca"
+                        >
+                          <X className="h-4 w-4" />
+                        </button>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <CalendarDays className="h-4 w-4 shrink-0 text-gray-400" aria-label="Filtrar nascimento" />
+                      <input
+                        type="date"
+                        aria-label="Nascimento a partir de"
+                        title="Nascimento a partir de"
+                        value={birthFrom}
+                        onChange={event => setBirthFrom(event.target.value)}
+                        className="w-36 rounded-lg border border-gray-300 dark:border-slate-600 bg-white dark:bg-slate-700 px-2 py-2 text-sm text-gray-900 dark:text-white focus:border-brand-500 focus:ring-brand-500"
+                      />
+                      <span className="text-xs text-gray-400">até</span>
+                      <input
+                        type="date"
+                        aria-label="Nascimento até"
+                        title="Nascimento até"
+                        value={birthTo}
+                        onChange={event => setBirthTo(event.target.value)}
+                        className="w-36 rounded-lg border border-gray-300 dark:border-slate-600 bg-white dark:bg-slate-700 px-2 py-2 text-sm text-gray-900 dark:text-white focus:border-brand-500 focus:ring-brand-500"
+                      />
+                      {(birthFrom || birthTo) && (
+                        <button
+                          type="button"
+                          onClick={() => { setBirthFrom(''); setBirthTo(''); }}
+                          className="rounded-full p-1 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200"
+                          title="Limpar datas de nascimento"
+                        >
+                          <X className="h-4 w-4" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
               </div>
               <div className="overflow-x-auto">
                 <ul className="divide-y divide-gray-100 dark:divide-slate-700">
-                    {sortedTeamMembers.length === 0 ? (
-                        <li className="p-8 text-center text-gray-500 dark:text-gray-400">Nenhum membro cadastrado.</li>
-                    ) : (
-                        sortedTeamMembers.map(member => (
-                            <li key={member.id} className={`p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between hover:bg-gray-50 dark:hover:bg-slate-700/30 transition group ${!member.isActive ? 'opacity-60' : ''}`}>
-                                  <>
-                                    <div className="flex items-center space-x-4 flex-1 flex-wrap">
-                                        <div className="w-10 h-10 rounded-full bg-gray-100 dark:bg-slate-700 flex items-center justify-center text-gray-500 dark:text-gray-400">
-                                            {member.roles && member.roles.length > 0 ? getRoleIcon(member.roles[0]) : <User className="w-4 h-4 text-gray-500" />}
-                                        </div>
-                                        <div>
-                                            <p className="font-medium text-gray-900 dark:text-white">{member.name}</p>
-                                            <div className="flex flex-wrap gap-1 mt-1">
-                                              {member.roles.map(role => (
-                                                  <span key={role} className={`text-xs px-2 py-0.5 rounded-full font-medium ${getRoleBadge(role)}`}>
-                                                      {role}
-                                                  </span>
-                                              ))}
-                                              <span className="text-xs px-2 py-0.5 rounded-full font-medium bg-brand-100 text-brand-800 dark:bg-brand-900/40 dark:text-brand-300">
-                                                {HIERARCHY_LEVEL_LABELS[getHierarchyLevel(member)]}
-                                              </span>
-                                              {member.notifyBirthday === false && <span className="text-xs px-2 py-0.5 rounded-full font-medium bg-gray-100 text-gray-600 dark:bg-slate-700 dark:text-gray-300">Sem aviso de aniversário</span>}
-                                              {!member.isActive && <span className="text-xs px-2 py-0.5 rounded-full font-medium bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300">Inativo</span>}
-                                            </div>
-                                            <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">Email: {member.email || 'Não informado'}</p>
-                                            {member.cpf && (
-                                              <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">CPF: {formatCpf(member.cpf)}</p>
-                                            )}
-                                            {member.phone && (
-                                              <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">Telefone: {member.phone}</p>
-                                            )}
-                                            {member.address && (
-                                              <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">Endereço: {member.address}</p>
-                                            )}
-                                            {member.dateOfBirth && (
-                                              <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">Nascimento: {formatDateOfBirth(member.dateOfBirth)}</p>
-                                            )}
-                                        </div>
-                                    </div>
-                                    <div className="flex items-center space-x-1 mt-2 sm:mt-0 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity flex-wrap justify-end">
-                                        <button 
-                                          onClick={(e) => { e.stopPropagation(); handleOpenRecordInterviewModal(member); }} 
-                                          className="p-2 rounded-full text-gray-400 hover:text-brand-500 hover:bg-brand-50 dark:hover:bg-brand-900/20" 
-                                          title="Registrar Entrevista"
-                                        >
-                                          <CalendarPlus className="w-4 h-4" />
-                                        </button>
-                                      <button onClick={() => handleResetPassword(member)} className="p-2 rounded-full text-gray-400 hover:text-orange-500 hover:bg-orange-50 dark:hover:bg-orange-900/20" title="Resetar Senha">
-                                          <KeyRound className="w-4 h-4" />
-                                      </button>
-                                      <button onClick={() => handleToggleActive(member)} className={`p-2 rounded-full ${member.isActive ? 'text-gray-400 hover:text-yellow-600 hover:bg-yellow-50 dark:hover:bg-yellow-900/20' : 'text-gray-400 hover:text-green-600 hover:bg-green-50 dark:hover:bg-green-900/20'}`} title={member.isActive ? 'Inativar' : 'Ativar'}>
-                                          <Archive className="w-4 h-4" />
-                                      </button>
-                                      <button onClick={() => handleOpenEditModal(member)} className="p-2 text-gray-400 hover:text-blue-500 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded-full">
-                                        <Edit2 className="w-4 h-4" />
-                                      </button>
-                                      <button 
-                                        onClick={() => handleDelete(member.id)}
-                                        className="p-2 text-gray-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-full"
-                                      >
-                                          <Trash2 className="w-5 h-5" />
-                                      </button>
-                                    </div>
-                                  </>
-                            </li>
-                        ))
-                    )}
+                  {filteredTeamMembers.length === 0 ? (
+                    <li className="p-8 text-center text-gray-500 dark:text-gray-400">
+                      {searchTerm ? `Nenhum membro encontrado para "${searchTerm}".` : 'Nenhum membro cadastrado.'}
+                    </li>
+                  ) : (
+                    <>
+                      {activeMembers.length > 0 && (
+                        <>
+                          <li className="flex items-center gap-2 bg-green-50 px-6 py-2 text-xs font-bold uppercase tracking-wide text-green-700 dark:bg-green-900/20 dark:text-green-300">
+                            <UserCheck className="h-3.5 w-3.5" />
+                            Ativos ({activeMembers.length})
+                          </li>
+                          {activeMembers.map(renderMemberRow)}
+                        </>
+                      )}
+                      {inactiveMembers.length > 0 && (
+                        <>
+                          <li className="flex items-center gap-2 bg-red-50 px-6 py-2 text-xs font-bold uppercase tracking-wide text-red-700 dark:bg-red-900/20 dark:text-red-300">
+                            <Archive className="h-3.5 w-3.5" />
+                            Inativos ({inactiveMembers.length})
+                          </li>
+                          {inactiveMembers.map(renderMemberRow)}
+                        </>
+                      )}
+                    </>
+                  )}
                 </ul>
               </div>
           </div>

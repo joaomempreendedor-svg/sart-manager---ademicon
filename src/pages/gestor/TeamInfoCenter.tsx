@@ -81,6 +81,15 @@ const getCommissionMonth = (date?: string) => {
   return `${parsed.getFullYear()}-${String(parsed.getMonth() + 1).padStart(2, '0')}`;
 };
 
+const getCommissionDate = (date?: string) => {
+  const value = (date || '').trim();
+  if (/^\d{4}-\d{2}-\d{2}/.test(value)) return value.slice(0, 10);
+  if (/^\d{4}-\d{2}/.test(value)) return `${value.slice(0, 7)}-01`;
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return '';
+  return `${parsed.getFullYear()}-${String(parsed.getMonth() + 1).padStart(2, '0')}-${String(parsed.getDate()).padStart(2, '0')}`;
+};
+
 const formatMonthLabel = (month: string) => {
   const [year, monthNumber] = month.split('-');
   if (!year || !monthNumber) return month;
@@ -472,6 +481,8 @@ export const TeamInfoCenter = () => {
   const [showInactive, setShowInactive] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [selectedMonth, setSelectedMonth] = useState(() => new Date().toISOString().slice(0, 7));
+  const [commissionFrom, setCommissionFrom] = useState('');
+  const [commissionTo, setCommissionTo] = useState('');
   const [teamDialogOpen, setTeamDialogOpen] = useState(false);
   const [editingTeam, setEditingTeam] = useState<TeamStructure | null>(null);
   const [newTeamName, setNewTeamName] = useState('');
@@ -485,6 +496,7 @@ export const TeamInfoCenter = () => {
 
   const editingMember = members.find(member => member.id === editingId) || null;
   const currentMonth = new Date().getMonth() + 1;
+  const hasCommissionRange = Boolean(commissionFrom || commissionTo);
 
   const statistics = useMemo(() => {
     const counts = getRoleCounts(members);
@@ -568,10 +580,14 @@ export const TeamInfoCenter = () => {
   }, [members, searchTerm]);
 
   const monthCommissions = useMemo(
-    () => commissions.filter(commission =>
-      commission.status !== 'Cancelado' && getCommissionMonth(commission.date) === selectedMonth,
-    ),
-    [commissions, selectedMonth],
+    () => commissions.filter(commission => {
+      if (commission.status === 'Cancelado') return false;
+      if (!hasCommissionRange) return getCommissionMonth(commission.date) === selectedMonth;
+      const date = getCommissionDate(commission.date);
+      if (!date) return false;
+      return (!commissionFrom || date >= commissionFrom) && (!commissionTo || date <= commissionTo);
+    }),
+    [commissions, selectedMonth, hasCommissionRange, commissionFrom, commissionTo],
   );
 
   const productionTotals = useMemo(() => {
@@ -895,22 +911,49 @@ export const TeamInfoCenter = () => {
                 Dados das comissões importadas. Comissões canceladas não entram no cálculo.
               </p>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center justify-end gap-2">
               <Label htmlFor="production-month">Mês</Label>
               <Input
                 id="production-month"
                 type="month"
                 value={selectedMonth}
                 onChange={event => setSelectedMonth(event.target.value)}
-                className="w-44"
+                disabled={hasCommissionRange}
+                className="w-40"
               />
+              <span className="text-xs text-gray-400">ou período</span>
+              <Label htmlFor="production-from">De</Label>
+              <Input
+                id="production-from"
+                type="date"
+                value={commissionFrom}
+                onChange={event => setCommissionFrom(event.target.value)}
+                className="w-40"
+              />
+              <Label htmlFor="production-to">Até</Label>
+              <Input
+                id="production-to"
+                type="date"
+                value={commissionTo}
+                onChange={event => setCommissionTo(event.target.value)}
+                className="w-40"
+              />
+              {hasCommissionRange && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => { setCommissionFrom(''); setCommissionTo(''); }}
+                >
+                  Limpar
+                </Button>
+              )}
             </div>
           </div>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {[
               {
-                label: `Produção em ${formatMonthLabel(selectedMonth)}`,
+                label: hasCommissionRange ? 'Produção no período' : `Produção em ${formatMonthLabel(selectedMonth)}`,
                 value: formatCurrency(productionTotals.total),
                 icon: CircleDollarSign,
               },
@@ -978,7 +1021,7 @@ export const TeamInfoCenter = () => {
                   {productionTotals.quotas === 0 && (
                     <tr>
                       <td colSpan={5} className="px-5 py-10 text-center text-gray-500 dark:text-gray-400">
-                        Nenhuma comissão encontrada para {formatMonthLabel(selectedMonth)}.
+                        Nenhuma comissão encontrada {hasCommissionRange ? 'no período selecionado' : `para ${formatMonthLabel(selectedMonth)}`}.
                       </td>
                     </tr>
                   )}
@@ -1072,7 +1115,7 @@ export const TeamInfoCenter = () => {
                       </div>
                       <div className="rounded-2xl border border-white/20 bg-white/10 px-5 py-3 backdrop-blur sm:text-right">
                         <p className="text-[11px] font-bold uppercase tracking-wider text-brand-100">
-                          Produção SART · {formatMonthLabel(selectedMonth)}
+                          Produção SART · {hasCommissionRange ? 'período selecionado' : formatMonthLabel(selectedMonth)}
                         </p>
                         <p className="mt-1 text-3xl font-black">{formatCurrency(productionTotals.total)}</p>
                         <p className="text-xs text-brand-100">
@@ -1129,7 +1172,7 @@ export const TeamInfoCenter = () => {
                           </div>
                         </>
                       ) : (
-                        <p className="text-xs text-brand-100">Nenhuma comissão encontrada para {formatMonthLabel(selectedMonth)}.</p>
+                        <p className="text-xs text-brand-100">Nenhuma comissão encontrada {hasCommissionRange ? 'no período selecionado' : `para ${formatMonthLabel(selectedMonth)}`}.</p>
                       )}
                     </div>
                   </div>
