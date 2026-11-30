@@ -600,10 +600,11 @@ export const TeamInfoCenter = () => {
     };
   }, [monthCommissions]);
 
+  // Inativos continuam produzindo: o vínculo da comissão usa todos os membros cadastrados.
   const productionByMember = useMemo(() => {
     const map = new Map<string, { value: number; quotas: number }>();
     monthCommissions.forEach(commission => {
-      const member = findMemberByConsultant(commission.consultant, members);
+      const member = findMemberByConsultant(commission.consultant, teamMembers);
       if (!member) return;
       const current = map.get(member.id) || { value: 0, quotas: 0 };
       current.value += Number(commission.value) || 0;
@@ -611,15 +612,15 @@ export const TeamInfoCenter = () => {
       map.set(member.id, current);
     });
     return map;
-  }, [monthCommissions, members]);
+  }, [monthCommissions, teamMembers]);
 
   const unlinkedProduction = useMemo(() => {
-    const items = monthCommissions.filter(commission => !findMemberByConsultant(commission.consultant, members));
+    const items = monthCommissions.filter(commission => !findMemberByConsultant(commission.consultant, teamMembers));
     return {
       quotas: items.length,
       value: items.reduce((sum, commission) => sum + (Number(commission.value) || 0), 0),
     };
-  }, [monthCommissions, members]);
+  }, [monthCommissions, teamMembers]);
 
   const getTeamProduction = (team: TeamStructure) => {
     const ids = Array.from(new Set([...team.memberIds, team.leaderId].filter(Boolean))) as string[];
@@ -636,15 +637,15 @@ export const TeamInfoCenter = () => {
   };
 
   const sartAdmin =
-    members.find(member => member.authUserId === JOAO_GESTOR_AUTH_ID)
-    || members.find(member => getLevel(member) === 'GESTOR')
-    || members[0]
+    teamMembers.find(member => member.authUserId === JOAO_GESTOR_AUTH_ID)
+    || teamMembers.find(member => getLevel(member) === 'GESTOR')
+    || teamMembers[0]
     || null;
 
   const teamCards = [...teamStructures]
     .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'))
     .map((team, index) => {
-      const teamMembersList = members.filter(member =>
+      const teamMembersList = teamMembers.filter(member =>
         team.memberIds.includes(member.id) || team.leaderId === member.id,
       );
       return {
@@ -660,7 +661,7 @@ export const TeamInfoCenter = () => {
   const assignedIds = new Set(
     teamCards.flatMap(card => [card.team.leaderId, ...card.team.memberIds].filter(Boolean)) as string[],
   );
-  const unassignedMembers = members.filter(member => !assignedIds.has(member.id));
+  const unassignedMembers = teamMembers.filter(member => !assignedIds.has(member.id));
   const unassignedProduction = unassignedMembers.reduce(
     (acc, member) => {
       const current = productionByMember.get(member.id);
@@ -994,13 +995,20 @@ export const TeamInfoCenter = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100 dark:divide-slate-700">
-                  {members
+                  {teamMembers
                     .map(member => ({ member, production: productionByMember.get(member.id) }))
                     .filter(row => row.production && row.production.quotas > 0)
                     .sort((a, b) => (b.production?.value || 0) - (a.production?.value || 0))
                     .map(({ member, production }) => (
                       <tr key={member.id} className="text-gray-700 dark:text-gray-200">
-                        <td className="px-5 py-3 font-medium">{member.name}</td>
+                        <td className="px-5 py-3 font-medium">
+                          {member.name}
+                          {member.isActive === false && (
+                            <span className="ml-2 rounded-full bg-red-100 px-2 py-0.5 text-[10px] font-bold text-red-700 dark:bg-red-900/30 dark:text-red-300">
+                              Inativo
+                            </span>
+                          )}
+                        </td>
                         <td className="px-5 py-3">{LEVEL_LABELS[getLevel(member)]}</td>
                         <td className="px-5 py-3 text-right">{formatInteger(production?.quotas || 0)}</td>
                         <td className="px-5 py-3 text-right font-semibold">{formatCurrency(production?.value || 0)}</td>
@@ -1247,12 +1255,13 @@ export const TeamInfoCenter = () => {
                                     <span
                                       key={member.id}
                                       className={`inline-flex items-center gap-1.5 rounded-full px-2 py-1 text-[11px] font-semibold ${LEVEL_CHIP_CLASSES[level]}`}
-                                      title={`${member.name} — ${LEVEL_LABELS[level]}`}
+                                      title={`${member.name} — ${LEVEL_LABELS[level]}${member.isActive === false ? ' (Inativo)' : ''}`}
                                     >
                                       <span className="flex h-4 w-4 items-center justify-center rounded-full bg-white/60 text-[8px] font-black">
                                         {getInitials(member.name)}
                                       </span>
                                       {member.name}
+                                      {member.isActive === false && <span className="text-[9px] font-bold text-red-500">· Inativo</span>}
                                     </span>
                                   );
                                 })}
@@ -1302,6 +1311,7 @@ export const TeamInfoCenter = () => {
                                 className={`rounded-full px-2 py-1 text-[11px] font-semibold ${LEVEL_CHIP_CLASSES[getLevel(member)]}`}
                               >
                                 {member.name}
+                                {member.isActive === false && <span className="ml-1 text-[9px] font-bold text-red-500">· Inativo</span>}
                               </span>
                             ))}
                           </div>
