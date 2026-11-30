@@ -719,6 +719,7 @@ export const Commissions = () => {
     let delayed = 0;
     let completed = 0;
     let cancelled = 0;
+    let cancelledValue = 0;
     let nearCompletion = 0;
     let totalValue = 0;
 
@@ -737,7 +738,7 @@ export const Commissions = () => {
       if (status === 'Em Andamento') { inProgress++; inProgressCount++; }
       else if (status === 'Atraso') { delayed++; delayedCount++; }
       else if (status === 'Concluído') { completed++; completedCount++; }
-      else if (status === 'Cancelado') { cancelled++; cancelledCount++; }
+      else if (status === 'Cancelado') { cancelled++; cancelledCount++; cancelledValue += c.value; }
 
       if (progressPercent > 70 && progressPercent < 100) {
         nearCompletion++;
@@ -752,6 +753,7 @@ export const Commissions = () => {
       delayed,
       completed,
       cancelled,
+      cancelledValue,
       nearCompletion,
       totalValue,
       inProgressCount,
@@ -1595,13 +1597,24 @@ export const Commissions = () => {
             </div>
           </div>
 
-          <div className="bg-white dark:bg-slate-800 p-6 rounded-xl border border-gray-200 dark:border-slate-700 shadow-sm flex items-center justify-center gap-4 mb-8">
-            <div className="p-3 bg-brand-50 dark:bg-brand-900/20 rounded-lg flex-shrink-0">
-              <DollarSign className="w-6 h-6 text-brand-600 dark:text-brand-400" />
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 mb-8">
+            <div className="bg-white dark:bg-slate-800 p-6 rounded-xl border border-gray-200 dark:border-slate-700 shadow-sm flex items-center justify-center gap-4">
+              <div className="p-3 bg-brand-50 dark:bg-brand-900/20 rounded-lg flex-shrink-0">
+                <DollarSign className="w-6 h-6 text-brand-600 dark:text-brand-400" />
+              </div>
+              <div className="flex flex-col justify-center text-center">
+                <p className="text-sm text-gray-500 dark:text-gray-400 font-medium">Valor Total Vendido</p>
+                <p className="text-2xl font-bold text-gray-900 dark:text-white whitespace-nowrap">{formatCurrency(summaryStats.totalValue)}</p>
+              </div>
             </div>
-            <div className="flex flex-col justify-center text-center">
-              <p className="text-sm text-gray-500 dark:text-gray-400 font-medium">Valor Total Vendido</p>
-              <p className="text-2xl font-bold text-gray-900 dark:text-white whitespace-nowrap">{formatCurrency(summaryStats.totalValue)}</p>
+            <div className="bg-white dark:bg-slate-800 p-6 rounded-xl border border-gray-200 dark:border-slate-700 shadow-sm flex items-center justify-center gap-4">
+              <div className="p-3 bg-red-50 dark:bg-red-900/20 rounded-lg flex-shrink-0">
+                <XCircle className="w-6 h-6 text-red-600 dark:text-red-400" />
+              </div>
+              <div className="flex flex-col justify-center text-center">
+                <p className="text-sm text-gray-500 dark:text-gray-400 font-medium">Total Cancelado ({summaryStats.cancelledCount})</p>
+                <p className="text-2xl font-bold text-red-600 dark:text-red-400 whitespace-nowrap">{formatCurrency(summaryStats.cancelledValue)}</p>
+              </div>
             </div>
           </div>
 
