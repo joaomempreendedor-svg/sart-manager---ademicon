@@ -264,7 +264,7 @@ export interface SupportMaterialAssignment {
   created_at: string;
 }
 
-export type TeamRole = 'PRÉVIA' | 'AUTORIZADO' | 'GESTOR' | 'ANJO' | 'SECRETARIA' | 'CONSULTOR';
+export type TeamRole = 'PRÉVIA' | 'AUTORIZADO' | 'GESTOR' | 'ANJO' | 'SECRETARIA' | 'CONSULTOR' | 'SUPERVISOR' | 'INDICADOR';
 
 export interface TeamMember {
   id: string;
@@ -279,7 +279,7 @@ export interface TeamMember {
   address?: string;
   dateOfBirth?: string;
   /** Nível na hierarquia visual da Central de Informações. */
-  hierarchyLevel?: 'GESTOR' | 'SUPERVISOR' | 'CONSULTOR';
+  hierarchyLevel?: 'GESTOR' | 'SUPERVISOR' | 'CONSULTOR' | 'INDICADOR';
   /** ID do membro imediatamente acima na hierarquia. */
   parentId?: string;
   /** Define se o aniversário deste membro deve gerar aviso. */

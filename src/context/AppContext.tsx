@@ -11,6 +11,7 @@ import toast from 'react-hot-toast';
 import { getOverallStatus } from '@/utils/commissionUtils';
 import { canonicalizePointOfSale } from '@/lib/pointOfSale';
 import { getAllFromTable } from '@/lib/supabase';
+import { buildTeamMemberData, canonicalizeDate, normalizeRoles, normalizeTeamMemberRecord } from '@/lib/teamMember';
 import { DEFAULT_HIRING_PIPELINE_COLUMNS, getCandidateStageKey, normalizeHiringPipelineColumns } from '@/lib/hiringPipeline';
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
@@ -253,7 +254,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     const teamInfoRoute = user.role === 'SECRETARIA' ? '/secretaria/team-info' : '/gestor/team-info';
 
     teamMembers.forEach(member => {
-      if (member.dateOfBirth?.trim() && member.notifyBirthday !== false && member.dateOfBirth.trim().slice(-5) === todaySuffix) {
+      if (member.isActive !== false && member.dateOfBirth?.trim() && member.notifyBirthday !== false && member.dateOfBirth.trim().slice(-5) === todaySuffix) {
         newNotifications.push({
           id: `birthday-${member.id}-${todayIso}`,
           user_id: user.id,
@@ -366,21 +367,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         }
 
         if (!teamMembersRes.error) {
-          const normalizedTeamMembers = (teamMembersRes.data || []).map(item => {
-            const data = item.data as any;
-            const dbId = item.id;
-            const authId = data.authUserId || data.id || null;
-            return { 
-              id: dbId, db_id: dbId, authUserId: authId, name: String(data.name || ''), email: data.email, 
-              roles: Array.isArray(data.roles) ? data.roles.map((role: string) => role.toUpperCase()) : [],
-              isActive: data.isActive !== false, 
-              hasLogin: !!authId, isLegacy: !authId, cpf: item.cpf, dateOfBirth: data.dateOfBirth,
-              phone: data.phone || '', address: data.address || '',
-              hierarchyLevel: data.hierarchyLevel, parentId: data.parentId || '',
-              notifyBirthday: data.notifyBirthday !== false,
-              user_id: item.user_id, feedbacks: Array.isArray(data.feedbacks) ? data.feedbacks : []
-            };
-          });
+          const normalizedTeamMembers = (teamMembersRes.data || []).map(item =>
+            normalizeTeamMemberRecord(item as { id: string; cpf?: string; user_id?: string; data: any }),
+          );
           setTeamMembers(normalizedTeamMembers);
         }
 
@@ -1183,26 +1172,71 @@ const updateProcess = useCallback(async (id: string, updates: Partial<Process>, 
 
   const addTeamMember = useCallback(async (member: Omit<TeamMember, 'id'> & { email: string }) => {
     const tempPassword = generateRandomPassword();
-    const roleForAuth = member.roles.includes('SECRETARIA') ? 'SECRETARIA' : member.roles.includes('GESTOR') ? 'GESTOR' : 'CONSULTOR';
+    const roles = normalizeRoles(member.roles);
+    const roleForAuth = roles.includes('SECRETARIA') ? 'SECRETARIA' : roles.includes('GESTOR') ? 'GESTOR' : 'CONSULTOR';
     const { data: edgeData, error: edgeError } = await supabase.functions.invoke('create-or-link-consultant', {
       body: { email: member.email, name: member.name, tempPassword, login: member.cpf, role: roleForAuth }
     });
     if (edgeError) throw edgeError;
-    const authUserId = edgeData.authUserId;
-    const { data, error } = await supabase.from('team_members').insert({ user_id: JOAO_GESTOR_AUTH_ID, cpf: member.cpf, data: { ...member, id: authUserId, authUserId } }).select().single();
-    if (error) throw error;
-    const newMember = { ...member, id: data.id, db_id: data.id, authUserId, hasLogin: true, isLegacy: false };
-    setTeamMembers(prev => [...prev, newMember]);
-    return { success: true, member: newMember, tempPassword, wasExistingUser: edgeData.userExists };
+    const authUserId = edgeData.authUserId as string;
+
+    const memberData = buildTeamMemberData({
+      ...member,
+      id: '',
+      roles,
+      authUserId,
+    } as TeamMember);
+
+    const { data: existingRow } = await supabase
+      .from('team_members')
+      .select('id')
+      .eq('data->>authUserId', authUserId)
+      .limit(1)
+      .maybeSingle();
+
+    let rowId: string;
+    if (existingRow?.id) {
+      rowId = existingRow.id;
+      const { error } = await supabase
+        .from('team_members')
+        .update({ cpf: member.cpf, data: memberData })
+        .eq('id', rowId);
+      if (error) throw error;
+    } else {
+      const { data, error } = await supabase
+        .from('team_members')
+        .insert({ user_id: JOAO_GESTOR_AUTH_ID, cpf: member.cpf, data: memberData })
+        .select()
+        .single();
+      if (error) throw error;
+      rowId = data.id;
+    }
+
+    const newMember: TeamMember = normalizeTeamMemberRecord({
+      id: rowId,
+      cpf: member.cpf,
+      data: memberData,
+    });
+    setTeamMembers(prev => [...prev.filter(item => item.id !== rowId), newMember]);
+    return { success: true, member: newMember, tempPassword, wasExistingUser: !!edgeData.userExists || !!existingRow };
   }, []);
 
   const updateTeamMember = useCallback(async (id: string, updates: Partial<TeamMember>) => {
     const member = teamMembers.find(m => m.id === id);
     if (!member) throw new Error("Membro não encontrado.");
-    const updatedData = { ...member, ...updates };
-    const { error } = await supabase.from('team_members').update({ cpf: updates.cpf || member.cpf, data: updatedData }).eq('id', id);
+    const updated: TeamMember = {
+      ...member,
+      ...updates,
+      roles: updates.roles !== undefined ? normalizeRoles(updates.roles) : normalizeRoles(member.roles),
+      dateOfBirth: updates.dateOfBirth !== undefined ? canonicalizeDate(updates.dateOfBirth) : canonicalizeDate(member.dateOfBirth),
+    };
+    const nextCpf = updates.cpf !== undefined ? updates.cpf || '' : member.cpf || '';
+    const { error } = await supabase
+      .from('team_members')
+      .update({ cpf: nextCpf || null, data: buildTeamMemberData(updated) })
+      .eq('id', id);
     if (error) throw error;
-    setTeamMembers(prev => prev.map(m => m.id === id ? { ...m, ...updates } : m));
+    setTeamMembers(prev => prev.map(m => m.id === id ? { ...updated, cpf: nextCpf } : m));
     return { success: true };
   }, [teamMembers]);
 

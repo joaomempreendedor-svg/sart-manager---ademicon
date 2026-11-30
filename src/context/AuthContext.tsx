@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useEffect, ReactNode, useMe
 import { supabase } from '@/integrations/supabase/client';
 import { Session } from '@supabase/supabase-js';
 import { User } from '@/types';
+import { normalizeRoles } from '@/lib/teamMember';
 
 interface AuthContextType {
   user: User | null;
@@ -32,30 +33,48 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
 
       if (profileError) throw profileError;
 
-      // CORREÇÃO: Buscar team_member usando 'data->>id' para o ID do auth.users
-      const { data: teamMemberData, error: teamMemberError } = await supabase
+      // Busca o membro pelo auth id, com fallback para registros legados que usavam data.id.
+      const { data: memberByAuthId, error: teamMemberError } = await supabase
         .from('team_members')
         .select('data')
-        .eq('data->>id', session.user.id) // Corrigido para buscar no JSONB 'data'
+        .eq('data->>authUserId', session.user.id)
+        .limit(1)
         .maybeSingle();
+
+      const { data: legacyMember } = memberByAuthId
+        ? { data: null }
+        : await supabase
+            .from('team_members')
+            .select('data')
+            .eq('data->>id', session.user.id)
+            .limit(1)
+            .maybeSingle();
 
       if (teamMemberError) console.error("Error fetching team member status:", teamMemberError);
 
-      const name = profile && (profile.first_name || profile.last_name)
+      const teamData = (memberByAuthId || legacyMember)?.data as any;
+      const teamRoles = normalizeRoles(teamData?.roles);
+      const profileName = profile && (profile.first_name || profile.last_name)
         ? `${profile.first_name || ''} ${profile.last_name || ''}`.trim()
-        : session.user.email?.split('@')[0] || 'Usuário';
-        
-      const isActive = teamMemberData ? (teamMemberData.data as any).isActive : true; // Default to true if not found or not a team member
+        : '';
 
-      return { 
-        id: session.user.id, 
-        name, 
-        email: session.user.email || '',
-        role: (profile?.role || 'CONSULTOR').toUpperCase() as UserRole, // Garante que o papel seja sempre em maiúsculas
-        isActive: isActive,
-        login: profile?.login, // Adicionado
-        hasLogin: !!profile?.login, // Adicionado
-        needs_password_change: profile?.needs_password_change || false, // Adicionado
+      const name = teamData?.name?.trim() || profileName || session.user.email?.split('@')[0] || 'Usuário';
+      const isActive = teamData ? teamData.isActive !== false : true;
+      const roleFromTeam = teamRoles.includes('GESTOR')
+        ? 'GESTOR'
+        : teamRoles.includes('SECRETARIA')
+          ? 'SECRETARIA'
+          : 'CONSULTOR';
+
+      return {
+        id: session.user.id,
+        name,
+        email: teamData?.email || session.user.email || '',
+        role: (profile?.role || roleFromTeam).toUpperCase() as UserRole,
+        isActive,
+        login: profile?.login,
+        hasLogin: !!profile?.login,
+        needs_password_change: profile?.needs_password_change || false,
       };
     } catch (error: any) {
       console.error('Error fetching profile:', error.message);

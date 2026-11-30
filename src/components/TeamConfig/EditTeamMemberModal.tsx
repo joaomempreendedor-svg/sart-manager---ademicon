@@ -3,6 +3,14 @@ import { X, Save, Loader2, Mail, CalendarDays, User, Shield, Crown, Star, UserCh
 import { TeamMember, TeamRole } from '@/types';
 import { formatCpf } from '@/utils/authUtils';
 import {
+  ALL_TEAM_ROLES,
+  canonicalizeDate,
+  getHierarchyLevel,
+  HIERARCHY_LEVEL_LABELS,
+  HIERARCHY_LEVELS,
+  HierarchyLevel,
+} from '@/lib/teamMember';
+import {
   Dialog,
   DialogContent,
   DialogHeader,
@@ -15,8 +23,6 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import toast from 'react-hot-toast';
 
-const ALL_ROLES: TeamRole[] = ['PRÉVIA', 'AUTORIZADO', 'GESTOR', 'ANJO', 'SECRETARIA'];
-
 interface EditTeamMemberModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -28,7 +34,11 @@ export const EditTeamMemberModal: React.FC<EditTeamMemberModalProps> = ({ isOpen
   const [editingName, setEditingName] = useState('');
   const [editingEmail, setEditingEmail] = useState('');
   const [editingCpf, setEditingCpf] = useState('');
+  const [editingPhone, setEditingPhone] = useState('');
+  const [editingAddress, setEditingAddress] = useState('');
   const [editingDateOfBirth, setEditingDateOfBirth] = useState('');
+  const [editingLevel, setEditingLevel] = useState<HierarchyLevel>('CONSULTOR');
+  const [editingNotifyBirthday, setEditingNotifyBirthday] = useState(true);
   const [editingRoles, setEditingRoles] = useState<TeamRole[]>([]);
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState('');
@@ -38,7 +48,11 @@ export const EditTeamMemberModal: React.FC<EditTeamMemberModalProps> = ({ isOpen
       setEditingName(member.name);
       setEditingEmail(member.email || '');
       setEditingCpf(formatCpf(member.cpf || ''));
-      setEditingDateOfBirth(member.dateOfBirth || '');
+      setEditingPhone(member.phone || '');
+      setEditingAddress(member.address || '');
+      setEditingDateOfBirth(canonicalizeDate(member.dateOfBirth));
+      setEditingLevel(getHierarchyLevel(member));
+      setEditingNotifyBirthday(member.notifyBirthday !== false);
       setEditingRoles(member.roles);
       setError('');
     }
@@ -73,8 +87,12 @@ export const EditTeamMemberModal: React.FC<EditTeamMemberModalProps> = ({ isOpen
         name: editingName.trim(),
         email: editingEmail.trim(),
         cpf: cleanedCpf,
+        phone: editingPhone,
+        address: editingAddress.trim(),
         roles: editingRoles,
-        dateOfBirth: editingDateOfBirth || undefined,
+        dateOfBirth: canonicalizeDate(editingDateOfBirth),
+        hierarchyLevel: editingLevel,
+        notifyBirthday: editingNotifyBirthday,
       });
       toast.success("Membro da equipe atualizado com sucesso!");
       onClose();
@@ -147,6 +165,26 @@ export const EditTeamMemberModal: React.FC<EditTeamMemberModalProps> = ({ isOpen
               />
             </div>
             <div>
+              <Label htmlFor="editingPhone">Telefone</Label>
+              <Input
+                id="editingPhone"
+                value={editingPhone}
+                onChange={(e) => setEditingPhone(e.target.value)}
+                placeholder="(00) 00000-0000"
+                className="dark:bg-slate-700 dark:text-white dark:border-slate-600"
+              />
+            </div>
+            <div>
+              <Label htmlFor="editingAddress">Endereço</Label>
+              <Input
+                id="editingAddress"
+                value={editingAddress}
+                onChange={(e) => setEditingAddress(e.target.value)}
+                placeholder="Rua, número, bairro, cidade/UF"
+                className="dark:bg-slate-700 dark:text-white dark:border-slate-600"
+              />
+            </div>
+            <div>
               <Label htmlFor="editingDateOfBirth">Data de Nascimento (Opcional)</Label>
               <div className="relative">
                 <CalendarDays className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
@@ -160,9 +198,31 @@ export const EditTeamMemberModal: React.FC<EditTeamMemberModalProps> = ({ isOpen
               </div>
             </div>
             <div>
+              <Label htmlFor="editingLevel">Nível na hierarquia</Label>
+              <select
+                id="editingLevel"
+                value={editingLevel}
+                onChange={(e) => setEditingLevel(e.target.value as HierarchyLevel)}
+                className="w-full rounded-md border border-gray-300 bg-white p-2 text-sm dark:border-slate-600 dark:bg-slate-700 dark:text-white"
+              >
+                {HIERARCHY_LEVELS.map(level => (
+                  <option key={level} value={level}>{HIERARCHY_LEVEL_LABELS[level]}</option>
+                ))}
+              </select>
+            </div>
+            <label className="flex cursor-pointer items-center gap-2 rounded-lg bg-amber-50 p-3 text-sm text-amber-800 dark:bg-amber-900/20 dark:text-amber-200">
+              <input
+                type="checkbox"
+                checked={editingNotifyBirthday}
+                onChange={(e) => setEditingNotifyBirthday(e.target.checked)}
+                className="h-4 w-4 rounded border-gray-300"
+              />
+              Notificar aniversário deste membro
+            </label>
+            <div>
               <Label>Cargos / Funções</Label>
               <div className="grid grid-cols-2 gap-2">
-                {ALL_ROLES.map(role => (
+                {ALL_TEAM_ROLES.map(role => (
                   <label key={role} className="flex items-center space-x-2 cursor-pointer">
                     <input
                       type="checkbox"

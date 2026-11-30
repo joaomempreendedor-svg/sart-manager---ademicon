@@ -2,14 +2,22 @@ import React, { useState, useCallback, useMemo } from 'react';
 import { useApp } from '@/context/AppContext';
 import { useAuth } from '@/context/AuthContext';
 import { Plus, Trash2, User, Shield, Crown, Star, Edit2, Save, X, Archive, UserCheck, Loader2, Copy, RefreshCw, KeyRound, Mail, CalendarPlus, CalendarDays, ChevronDown, ChevronUp } from 'lucide-react';
-import { TeamMember, TeamRole, Candidate } from '@/types';
+import { TeamMember, TeamRole } from '@/types';
 import { formatCpf, generateRandomPassword } from '@/utils/authUtils';
+import {
+  ALL_TEAM_ROLES,
+  canonicalizeDate,
+  formatDateOfBirth,
+  getHierarchyLevel,
+  HIERARCHY_LEVEL_LABELS,
+  HIERARCHY_LEVELS,
+  HierarchyLevel,
+} from '@/lib/teamMember';
 import { ConsultantCredentialsModal } from '@/components/ConsultantCredentialsModal';
 import { RecordTeamMemberInterviewModal } from '@/components/TeamConfig/RecordTeamMemberInterviewModal';
 import { EditTeamMemberModal } from '@/components/TeamConfig/EditTeamMemberModal';
 import toast from 'react-hot-toast';
 
-const ALL_ROLES: TeamRole[] = ['PRÉVIA', 'AUTORIZADO', 'GESTOR', 'ANJO', 'SECRETARIA'];
 const JOAO_GESTOR_AUTH_ID = "0c6d71b7-daeb-4dde-8eec-0e7a8ffef658";
 
 export const TeamConfig = () => {
@@ -22,6 +30,7 @@ export const TeamConfig = () => {
   const [newCpf, setNewCpf] = useState('');
   const [newDateOfBirth, setNewDateOfBirth] = useState('');
   const [newRoles, setNewRoles] = useState<TeamRole[]>([]);
+  const [newLevel, setNewLevel] = useState<HierarchyLevel>('CONSULTOR');
   const [generatedPassword, setGeneratedPassword] = useState(generateRandomPassword());
   const [isAdding, setIsAdding] = useState(false);
   const [copiedPassword, setCopiedPassword] = useState(false);
@@ -81,7 +90,11 @@ export const TeamConfig = () => {
         cpf: cleanedCpf,
         roles: newRoles,
         isActive: true,
-        dateOfBirth: newDateOfBirth || undefined,
+        dateOfBirth: canonicalizeDate(newDateOfBirth),
+        hierarchyLevel: newLevel,
+        phone: '',
+        address: '',
+        notifyBirthday: true,
       });
 
       if (result.success) {
@@ -102,6 +115,7 @@ export const TeamConfig = () => {
       setNewCpf('');
       setNewDateOfBirth('');
       setNewRoles([]);
+      setNewLevel('CONSULTOR');
       setGeneratedPassword(generateRandomPassword());
       setIsAddFormCollapsed(true);
     } catch (error: any) {
@@ -203,6 +217,13 @@ export const TeamConfig = () => {
     return [...teamMembers].sort((a, b) => a.name.localeCompare(b.name));
   }, [teamMembers]);
 
+  const freshMemberToEdit = memberToEdit
+    ? teamMembers.find(member => member.id === memberToEdit.id) || memberToEdit
+    : null;
+  const freshInterviewMember = teamMemberToRecordInterview
+    ? teamMembers.find(member => member.id === teamMemberToRecordInterview.id) || teamMemberToRecordInterview
+    : null;
+
   return (
     <div className="p-4 sm:p-8 min-h-screen bg-gray-50 dark:bg-slate-900">
       <div className="mb-8">
@@ -273,7 +294,7 @@ export const TeamConfig = () => {
                     <div>
                         <label className="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-2">Cargos / Funções</label>
                         <div className="space-y-2">
-                          {ALL_ROLES.map(role => (
+                          {ALL_TEAM_ROLES.map(role => (
                               <label key={role} className="flex items-center space-x-2 cursor-pointer">
                                   <input 
                                       type="checkbox"
@@ -285,6 +306,18 @@ export const TeamConfig = () => {
                               </label>
                           ))}
                         </div>
+                    </div>
+                    <div>
+                        <label className="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-2">Nível na hierarquia</label>
+                        <select
+                          value={newLevel}
+                          onChange={e => setNewLevel(e.target.value as HierarchyLevel)}
+                          className="w-full border border-gray-300 dark:border-slate-600 rounded-lg p-2 text-sm bg-white dark:bg-slate-700 text-gray-900 dark:text-white"
+                        >
+                          {HIERARCHY_LEVELS.map(level => (
+                            <option key={level} value={level}>{HIERARCHY_LEVEL_LABELS[level]}</option>
+                          ))}
+                        </select>
                     </div>
                     <button type="submit" disabled={isAdding} className="w-full flex items-center justify-center space-x-2 bg-brand-600 hover:bg-brand-700 text-white py-2 rounded-lg transition font-medium disabled:opacity-50">
                         {isAdding ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
@@ -318,16 +351,24 @@ export const TeamConfig = () => {
                                                       {role}
                                                   </span>
                                               ))}
+                                              <span className="text-xs px-2 py-0.5 rounded-full font-medium bg-brand-100 text-brand-800 dark:bg-brand-900/40 dark:text-brand-300">
+                                                {HIERARCHY_LEVEL_LABELS[getHierarchyLevel(member)]}
+                                              </span>
+                                              {member.notifyBirthday === false && <span className="text-xs px-2 py-0.5 rounded-full font-medium bg-gray-100 text-gray-600 dark:bg-slate-700 dark:text-gray-300">Sem aviso de aniversário</span>}
                                               {!member.isActive && <span className="text-xs px-2 py-0.5 rounded-full font-medium bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300">Inativo</span>}
                                             </div>
-                                            {member.email && (
-                                              <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">Email: {member.email}</p>
-                                            )}
+                                            <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">Email: {member.email || 'Não informado'}</p>
                                             {member.cpf && (
                                               <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">CPF: {formatCpf(member.cpf)}</p>
                                             )}
+                                            {member.phone && (
+                                              <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">Telefone: {member.phone}</p>
+                                            )}
+                                            {member.address && (
+                                              <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">Endereço: {member.address}</p>
+                                            )}
                                             {member.dateOfBirth && (
-                                              <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">Nascimento: {new Date(member.dateOfBirth + 'T00:00:00').toLocaleDateString('pt-BR')}</p>
+                                              <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">Nascimento: {formatDateOfBirth(member.dateOfBirth)}</p>
                                             )}
                                         </div>
                                     </div>
@@ -377,13 +418,14 @@ export const TeamConfig = () => {
         <RecordTeamMemberInterviewModal
           isOpen={isRecordInterviewModalOpen}
           onClose={() => setIsRecordInterviewModalOpen(false)}
-          teamMember={teamMemberToRecordInterview}
+          teamMember={freshInterviewMember}
         />
       )}
       <EditTeamMemberModal
+        key={freshMemberToEdit ? `${freshMemberToEdit.id}-${freshMemberToEdit.name}-${freshMemberToEdit.email}` : 'edit-closed'}
         isOpen={isEditModalOpen}
         onClose={() => setIsEditModalOpen(false)}
-        member={memberToEdit}
+        member={freshMemberToEdit}
         onSave={handleSaveEditedMember}
       />
     </div>
