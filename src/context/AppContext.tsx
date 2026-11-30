@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode, useCallback, useRef, useMemo } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/context/AuthContext';
-import { Candidate, CommunicationTemplate, AppContextType, ChecklistStage, InterviewSection, Commission, SupportMaterial, GoalStage, TeamMember, InstallmentStatus, InstallmentInfo, CutoffPeriod, OnboardingSession, OnboardingVideoTemplate, CrmPipeline, CrmStage, CrmField, CrmLead, DailyChecklist, DailyChecklistItem, DailyChecklistAssignment, DailyChecklistCompletion, WeeklyTarget, WeeklyTargetItem, WeeklyTargetAssignment, MetricLog, SupportMaterialV2, SupportMaterialAssignment, LeadTask, DailyChecklistItemResource, GestorTask, GestorTaskCompletion, FinancialEntry, FormCadastro, FormFile, Notification, TeamProductionGoal, ColdCallLead, ColdCallLog, ColdCallConsultant, ChecklistItem, Process, ProcessAttachment, Feedback, InterviewQuestion, HiringPipelineColumn, Contrato, DailyMetricConfig, ColdCallGoals, WalletClient } from '@/types';
+import { Candidate, CommunicationTemplate, AppContextType, ChecklistStage, InterviewSection, Commission, SupportMaterial, GoalStage, TeamMember, InstallmentStatus, InstallmentInfo, CutoffPeriod, OnboardingSession, OnboardingVideoTemplate, CrmPipeline, CrmStage, CrmField, CrmLead, DailyChecklist, DailyChecklistItem, DailyChecklistAssignment, DailyChecklistCompletion, WeeklyTarget, WeeklyTargetItem, WeeklyTargetAssignment, MetricLog, SupportMaterialV2, SupportMaterialAssignment, LeadTask, DailyChecklistItemResource, GestorTask, GestorTaskCompletion, FinancialEntry, FormCadastro, FormFile, Notification, TeamProductionGoal, ColdCallLead, ColdCallLog, ColdCallConsultant, ChecklistItem, Process, ProcessAttachment, Feedback, InterviewQuestion, HiringPipelineColumn, Contrato, DailyMetricConfig, ColdCallGoals, WalletClient, TeamStructure } from '@/types';
 import { CHECKLIST_STAGES as DEFAULT_STAGES } from '@/data/checklistData';
 import { CONSULTANT_GOALS as DEFAULT_GOALS } from '@/data/consultantGoals';
 import { useDebouncedCallback } from '@/hooks/useDebouncedCallback';
@@ -57,6 +57,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const [teamMembers, setTeamMembers] = useState<TeamMember[]>([]);
   const [commissions, setCommissions] = useState<Commission[]>([]);
   const [walletClients, setWalletClients] = useState<WalletClient[]>([]);
+  const [teamStructures, setTeamStructures] = useState<TeamStructure[]>([]);
   const [supportMaterials, setSupportMaterials] = useState<SupportMaterial[]>([]);
   const [cutoffPeriods, setCutoffPeriods] = useState<CutoffPeriod[]>([]);
   const [onboardingSessions, setOnboardingSessions] = useState<OnboardingSession[]>([]);
@@ -165,12 +166,12 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
   const updateConfig = useCallback((updates: any) => {
     if (!user) return;
-    const currentConfig = { checklistStructure, consultantGoalsStructure, interviewStructure, templates, hiringOrigins, salesOrigins, interviewers, pvs, hiringPipelineColumns, coldCallGoals, coldCallConsultantGoals, coldCallTutorial, walletClients };
+    const currentConfig = { checklistStructure, consultantGoalsStructure, interviewStructure, templates, hiringOrigins, salesOrigins, interviewers, pvs, hiringPipelineColumns, coldCallGoals, coldCallConsultantGoals, coldCallTutorial, walletClients, teamStructures };
     debouncedUpdateConfig({ ...currentConfig, ...updates });
-  }, [user, checklistStructure, consultantGoalsStructure, interviewStructure, templates, hiringOrigins, salesOrigins, interviewers, pvs, hiringPipelineColumns, coldCallGoals, coldCallConsultantGoals, coldCallTutorial, walletClients, debouncedUpdateConfig]);
+  }, [user, checklistStructure, consultantGoalsStructure, interviewStructure, templates, hiringOrigins, salesOrigins, interviewers, pvs, hiringPipelineColumns, coldCallGoals, coldCallConsultantGoals, coldCallTutorial, walletClients, teamStructures, debouncedUpdateConfig]);
 
   const resetLocalState = useCallback(() => {
-    setCandidates([]); setTeamMembers([]); setCommissions([]); setWalletClients([]); setSupportMaterials([]); setCutoffPeriods([]); setOnboardingSessions([]); setOnboardingTemplateVideos([]);
+    setCandidates([]); setTeamMembers([]); setCommissions([]); setWalletClients([]); setTeamStructures([]); setSupportMaterials([]); setCutoffPeriods([]); setOnboardingSessions([]); setOnboardingTemplateVideos([]);
     setChecklistStructure(DEFAULT_STAGES); setConsultantGoalsStructure(DEFAULT_GOALS); setInterviewStructure(INITIAL_INTERVIEW_STRUCTURE); setTemplates({});
     setHiringOrigins(DEFAULT_APP_CONFIG_DATA.hiringOrigins); setSalesOrigins(DEFAULT_APP_CONFIG_DATA.salesOrigins); setInterviewers(DEFAULT_APP_CONFIG_DATA.interviewers); setPvs(DEFAULT_APP_CONFIG_DATA.pvs);
     setHiringPipelineColumns(DEFAULT_HIRING_PIPELINE_COLUMNS);
@@ -285,6 +286,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       setColdCallConsultantGoals(appConfigData.coldCallConsultantGoals || {});
       setColdCallTutorial(appConfigData.coldCallTutorial || '');
       setWalletClients(Array.isArray(appConfigData.walletClients) ? appConfigData.walletClients : []);
+      setTeamStructures(Array.isArray(appConfigData.teamStructures) ? appConfigData.teamStructures : []);
     }
   }, []);
 
@@ -1350,7 +1352,7 @@ const updateProcess = useCallback(async (id: string, updates: Partial<Process>, 
   }, [checklistStructure]);
 
   const value: AppContextType = useMemo(() => ({
-    isDataLoading, candidates, teamMembers, commissions, walletClients, supportMaterials, cutoffPeriods, onboardingSessions, onboardingTemplateVideos,
+    isDataLoading, candidates, teamMembers, commissions, walletClients, teamStructures, supportMaterials, cutoffPeriods, onboardingSessions, onboardingTemplateVideos,
     checklistStructure, setChecklistStructure, consultantGoalsStructure, interviewStructure, templates, hiringOrigins, salesOrigins, interviewers, pvs,
     crmPipelines, crmStages, crmFields, crmLeads, crmOwnerUserId,
     dailyChecklists, dailyChecklistItems, dailyChecklistAssignments, dailyChecklistCompletions,
@@ -1447,6 +1449,16 @@ const updateProcess = useCallback(async (id: string, updates: Partial<Process>, 
       const next = [...walletClients.filter(item => item.key !== client.key), client];
       setWalletClients(next);
       updateConfig({ walletClients: next });
+    },
+    saveTeamStructure: (team: TeamStructure) => {
+      const next = [...teamStructures.filter(item => item.id !== team.id), team];
+      setTeamStructures(next);
+      updateConfig({ teamStructures: next });
+    },
+    deleteTeamStructure: (id: string) => {
+      const next = teamStructures.filter(item => item.id !== id);
+      setTeamStructures(next);
+      updateConfig({ teamStructures: next });
     },
     addCommission: async (commission: any) => {
       const { error } = await supabase.from('commissions').insert({ user_id: JOAO_GESTOR_AUTH_ID, data: commission }).select().single();
@@ -1552,7 +1564,7 @@ const updateProcess = useCallback(async (id: string, updates: Partial<Process>, 
     addHiringPipelineColumn, updateHiringPipelineColumn, deleteHiringPipelineColumn, moveHiringPipelineColumn,
     resetHiringPipelineColumnsToDefault,
   }), [
-    isDataLoading, candidates, teamMembers, commissions, walletClients, supportMaterials, cutoffPeriods, onboardingSessions, onboardingTemplateVideos,
+    isDataLoading, candidates, teamMembers, commissions, walletClients, teamStructures, supportMaterials, cutoffPeriods, onboardingSessions, onboardingTemplateVideos,
     checklistStructure, consultantGoalsStructure, interviewStructure, templates, hiringOrigins, salesOrigins, interviewers, pvs,
     crmPipelines, crmStages, crmFields, crmLeads, crmOwnerUserId,
     dailyChecklists, dailyChecklistItems, dailyChecklistAssignments, dailyChecklistCompletions,

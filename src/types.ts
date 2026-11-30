@@ -291,6 +291,14 @@ export interface TeamMember {
   user_id?: string;
 }
 
+/** Equipe nomeada montada na Central de Informações da Equipe. */
+export interface TeamStructure {
+  id: string;
+  name: string;
+  leaderId?: string;
+  memberIds: string[];
+}
+
 export type UserRole = 'GESTOR' | 'CONSULTOR' | 'ADMIN' | 'SECRETARIA';
 
 export interface User {
@@ -714,6 +722,9 @@ export interface AppContextType {
   commissions: Commission[];
   walletClients: WalletClient[];
   updateWalletClient: (client: WalletClient) => void;
+  teamStructures: TeamStructure[];
+  saveTeamStructure: (team: TeamStructure) => void;
+  deleteTeamStructure: (id: string) => void;
   supportMaterials: SupportMaterial[];
   cutoffPeriods: CutoffPeriod[];
   onboardingSessions: OnboardingSession[];

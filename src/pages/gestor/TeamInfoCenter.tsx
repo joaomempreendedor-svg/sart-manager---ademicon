@@ -1,15 +1,22 @@
 import React, { useMemo, useState } from 'react';
 import {
+  BarChart3,
   Bell,
   BellOff,
   Cake,
+  Check,
+  CircleDollarSign,
   Loader2,
   Mail,
   MapPin,
   Network,
   Pencil,
   Phone,
+  Plus,
   Search,
+  Target,
+  Trash2,
+  TrendingUp,
   UserRound,
   Users,
 } from 'lucide-react';
@@ -29,9 +36,11 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { useApp } from '@/context/AppContext';
 import { useAuth } from '@/context/AuthContext';
-import { TeamMember } from '@/types';
+import { normalizeImportKey } from '@/lib/commissionImport';
+import { TeamMember, TeamStructure } from '@/types';
 
 type HierarchyLevel = 'GESTOR' | 'SUPERVISOR' | 'CONSULTOR';
+type TabId = 'info' | 'production' | 'structure';
 
 const LEVEL_LABELS: Record<HierarchyLevel, string> = {
   GESTOR: 'Gestor',
@@ -41,11 +50,27 @@ const LEVEL_LABELS: Record<HierarchyLevel, string> = {
 
 const LEVEL_ORDER: HierarchyLevel[] = ['GESTOR', 'SUPERVISOR', 'CONSULTOR'];
 
+const hasRole = (member: TeamMember, role: string) =>
+  member.roles.some(item => normalizeImportKey(item) === normalizeImportKey(role));
+
 const getLevel = (member: TeamMember): HierarchyLevel => {
   if (member.hierarchyLevel && LEVEL_ORDER.includes(member.hierarchyLevel)) return member.hierarchyLevel;
+  if (hasRole(member, 'SUPERVISOR')) return 'SUPERVISOR';
   const upperRoles = ['GESTOR', 'ADMIN'];
   return member.roles.some(role => upperRoles.includes(role.toUpperCase())) ? 'GESTOR' : 'CONSULTOR';
 };
+
+const getRoleCounts = (members: TeamMember[]) => ({
+  autorizados: members.filter(member => hasRole(member, 'AUTORIZADO')).length,
+  previas: members.filter(member => hasRole(member, 'PRÉVIA')).length,
+  supervisores: members.filter(member => getLevel(member) === 'SUPERVISOR').length,
+});
+
+const formatCurrency = (value: number) =>
+  new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(Number.isFinite(value) ? value : 0);
+
+const formatInteger = (value: number) =>
+  new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 0 }).format(value);
 
 const formatPhone = (value: string) => {
   const digits = value.replace(/\D/g, '').slice(0, 11);
@@ -61,6 +86,44 @@ const formatBirthDate = (value?: string) => {
   if (!year || !month || !day) return value;
   return `${day}/${month}/${year}`;
 };
+
+const getCommissionMonth = (date?: string) => {
+  const value = (date || '').trim();
+  if (/^\d{4}-\d{2}/.test(value)) return value.slice(0, 7);
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return '';
+  return `${parsed.getFullYear()}-${String(parsed.getMonth() + 1).padStart(2, '0')}`;
+};
+
+const formatMonthLabel = (month: string) => {
+  const [year, monthNumber] = month.split('-');
+  if (!year || !monthNumber) return month;
+  const label = new Date(Number(year), Number(monthNumber) - 1, 1).toLocaleString('pt-BR', { month: 'long' });
+  return `${label.charAt(0).toUpperCase()}${label.slice(1)}/${year}`;
+};
+
+const findMemberByConsultant = (consultant: string, members: TeamMember[]) => {
+  const key = normalizeImportKey(consultant);
+  if (!key) return undefined;
+
+  const exact = members.find(member => normalizeImportKey(member.name) === key);
+  if (exact) return exact;
+
+  const keyTokens = key.split(' ').filter(Boolean);
+  return members.find(member => {
+    const nameTokens = normalizeImportKey(member.name).split(' ').filter(Boolean);
+    if (nameTokens.length === 0) return false;
+    return (
+      nameTokens.every(token => keyTokens.includes(token)) ||
+      keyTokens.every(token => nameTokens.includes(token))
+    );
+  });
+};
+
+const createId = () =>
+  typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : `team-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
 type MemberEditDialogProps = {
   member: TeamMember;
@@ -204,11 +267,150 @@ const MemberEditDialog: React.FC<MemberEditDialogProps> = ({ member, members, on
   );
 };
 
+type TeamDialogProps = {
+  initial: TeamStructure | null;
+  members: TeamMember[];
+  onClose: () => void;
+  onSave: (team: TeamStructure) => void;
+};
+
+const TeamDialog: React.FC<TeamDialogProps> = ({ initial, members, onClose, onSave }) => {
+  const [name, setName] = useState(initial?.name || '');
+  const [leaderId, setLeaderId] = useState(initial?.leaderId || '');
+  const [memberIds, setMemberIds] = useState<string[]>(initial?.memberIds || []);
+  const [searchTerm, setSearchTerm] = useState('');
+
+  const filteredMembers = members.filter(member =>
+    member.name.toLowerCase().includes(searchTerm.trim().toLowerCase()),
+  );
+
+  const toggleMember = (id: string) => {
+    setMemberIds(prev => (prev.includes(id) ? prev.filter(item => item !== id) : [...prev, id]));
+  };
+
+  const handleSubmit = (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!name.trim()) {
+      toast.error('Informe o nome da equipe.');
+      return;
+    }
+    onSave({
+      id: initial?.id || createId(),
+      name: name.trim(),
+      leaderId: leaderId || undefined,
+      memberIds: Array.from(new Set([...memberIds, leaderId].filter(Boolean))),
+    });
+  };
+
+  return (
+    <Dialog open onOpenChange={open => { if (!open) onClose(); }}>
+      <DialogContent className="max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>{initial ? 'Editar equipe' : 'Criar nova equipe'}</DialogTitle>
+          <DialogDescription>
+            Defina o nome da equipe, o líder e quais membros fazem parte dela.
+          </DialogDescription>
+        </DialogHeader>
+
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div className="space-y-2">
+            <Label htmlFor="team-structure-name">Nome da equipe *</Label>
+            <Input
+              id="team-structure-name"
+              value={name}
+              onChange={event => setName(event.target.value)}
+              placeholder="Ex.: Equipe Direta, Equipe Kaio, Equipe Interior"
+            />
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="team-structure-leader">Líder da equipe</Label>
+            <select
+              id="team-structure-leader"
+              value={leaderId}
+              onChange={event => setLeaderId(event.target.value)}
+              className="h-10 w-full rounded-md border border-gray-300 bg-white px-3 text-sm dark:border-slate-600 dark:bg-slate-900 dark:text-white"
+            >
+              <option value="">Sem líder definido</option>
+              {members.map(member => (
+                <option key={member.id} value={member.id}>
+                  {member.name} — {LEVEL_LABELS[getLevel(member)]}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="space-y-2">
+            <Label>Membros da equipe</Label>
+            <div className="relative">
+              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+              <Input
+                value={searchTerm}
+                onChange={event => setSearchTerm(event.target.value)}
+                placeholder="Buscar membro..."
+                className="pl-9"
+              />
+            </div>
+            <div className="max-h-56 space-y-1 overflow-y-auto rounded-lg border border-gray-200 p-2 dark:border-slate-700">
+              {filteredMembers.map(member => {
+                const checked = memberIds.includes(member.id) || leaderId === member.id;
+                return (
+                  <label
+                    key={member.id}
+                    className="flex cursor-pointer items-center gap-3 rounded-md px-2 py-2 text-sm hover:bg-gray-50 dark:hover:bg-slate-800"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      disabled={leaderId === member.id}
+                      onChange={() => toggleMember(member.id)}
+                      className="h-4 w-4 rounded border-gray-300"
+                    />
+                    <span className="flex-1 text-gray-800 dark:text-gray-100">{member.name}</span>
+                    {leaderId === member.id && (
+                      <span className="rounded-full bg-brand-100 px-2 py-0.5 text-[10px] font-bold text-brand-700 dark:bg-brand-900/30 dark:text-brand-300">
+                        Líder
+                      </span>
+                    )}
+                    <span className="text-[11px] text-gray-400">{LEVEL_LABELS[getLevel(member)]}</span>
+                  </label>
+                );
+              })}
+              {filteredMembers.length === 0 && (
+                <p className="px-2 py-4 text-center text-sm text-gray-500">Nenhum membro encontrado.</p>
+              )}
+            </div>
+          </div>
+
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={onClose}>Cancelar</Button>
+            <Button type="submit">Salvar equipe</Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+};
+
 export const TeamInfoCenter = () => {
   const { user } = useAuth();
-  const { teamMembers, updateTeamMember, isDataLoading } = useApp();
+  const {
+    teamMembers,
+    commissions,
+    teamStructures,
+    updateTeamMember,
+    saveTeamStructure,
+    deleteTeamStructure,
+    isDataLoading,
+  } = useApp();
+
+  const [activeTab, setActiveTab] = useState<TabId>('info');
   const [searchTerm, setSearchTerm] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [selectedMonth, setSelectedMonth] = useState(() => new Date().toISOString().slice(0, 7));
+  const [teamDialogOpen, setTeamDialogOpen] = useState(false);
+  const [editingTeam, setEditingTeam] = useState<TeamStructure | null>(null);
+
   const canEdit = user?.role === 'GESTOR' || user?.role === 'ADMIN';
 
   const members = useMemo(
@@ -219,15 +421,20 @@ export const TeamInfoCenter = () => {
   const editingMember = members.find(member => member.id === editingId) || null;
   const currentMonth = new Date().getMonth() + 1;
 
-  const statistics = useMemo(() => ({
-    total: members.length,
-    gestores: members.filter(member => getLevel(member) === 'GESTOR').length,
-    supervisores: members.filter(member => getLevel(member) === 'SUPERVISOR').length,
-    aniversariosNoMes: members.filter(member => {
-      const birth = member.dateOfBirth?.trim();
-      return member.notifyBirthday !== false && birth && Number(birth.slice(5, 7)) === currentMonth;
-    }).length,
-  }), [members, currentMonth]);
+  const statistics = useMemo(() => {
+    const counts = getRoleCounts(members);
+    return {
+      total: members.length,
+      gestores: members.filter(member => getLevel(member) === 'GESTOR').length,
+      supervisores: counts.supervisores,
+      autorizados: counts.autorizados,
+      previas: counts.previas,
+      aniversariosNoMes: members.filter(member => {
+        const birth = member.dateOfBirth?.trim();
+        return member.notifyBirthday !== false && birth && Number(birth.slice(5, 7)) === currentMonth;
+      }).length,
+    };
+  }, [members, currentMonth]);
 
   const { roots, childrenByParent } = useMemo(() => {
     const ids = new Set(members.map(member => member.id));
@@ -270,7 +477,59 @@ export const TeamInfoCenter = () => {
     );
   }, [members, searchTerm]);
 
-  const handleSave = async (id: string, updates: Partial<TeamMember>) => {
+  const monthCommissions = useMemo(
+    () => commissions.filter(commission =>
+      commission.status !== 'Cancelado' && getCommissionMonth(commission.date) === selectedMonth,
+    ),
+    [commissions, selectedMonth],
+  );
+
+  const productionTotals = useMemo(() => {
+    const total = monthCommissions.reduce((sum, commission) => sum + (Number(commission.value) || 0), 0);
+    const quotas = monthCommissions.length;
+    return {
+      total,
+      quotas,
+      averageTicket: quotas > 0 ? total / quotas : 0,
+    };
+  }, [monthCommissions]);
+
+  const productionByMember = useMemo(() => {
+    const map = new Map<string, { value: number; quotas: number }>();
+    monthCommissions.forEach(commission => {
+      const member = findMemberByConsultant(commission.consultant, members);
+      if (!member) return;
+      const current = map.get(member.id) || { value: 0, quotas: 0 };
+      current.value += Number(commission.value) || 0;
+      current.quotas += 1;
+      map.set(member.id, current);
+    });
+    return map;
+  }, [monthCommissions, members]);
+
+  const unlinkedProduction = useMemo(() => {
+    const items = monthCommissions.filter(commission => !findMemberByConsultant(commission.consultant, members));
+    return {
+      quotas: items.length,
+      value: items.reduce((sum, commission) => sum + (Number(commission.value) || 0), 0),
+    };
+  }, [monthCommissions, members]);
+
+  const getTeamProduction = (team: TeamStructure) => {
+    const ids = Array.from(new Set([...team.memberIds, team.leaderId].filter(Boolean))) as string[];
+    return ids.reduce(
+      (acc, id) => {
+        const current = productionByMember.get(id);
+        return {
+          value: acc.value + (current?.value || 0),
+          quotas: acc.quotas + (current?.quotas || 0),
+        };
+      },
+      { value: 0, quotas: 0 },
+    );
+  };
+
+  const handleSaveMember = async (id: string, updates: Partial<TeamMember>) => {
     try {
       await updateTeamMember(id, updates);
       toast.success('Informações do membro salvas!');
@@ -278,6 +537,24 @@ export const TeamInfoCenter = () => {
     } catch {
       toast.error('Erro ao salvar as informações.');
     }
+  };
+
+  const handleSaveTeam = (team: TeamStructure) => {
+    saveTeamStructure(team);
+    toast.success('Equipe salva!');
+    setTeamDialogOpen(false);
+    setEditingTeam(null);
+  };
+
+  const handleDeleteTeam = (team: TeamStructure) => {
+    if (!window.confirm(`Excluir a equipe "${team.name}"?`)) return;
+    deleteTeamStructure(team.id);
+    toast.success('Equipe excluída!');
+  };
+
+  const openTeamDialog = (team: TeamStructure | null) => {
+    setEditingTeam(team);
+    setTeamDialogOpen(true);
   };
 
   const renderMember = (member: TeamMember, depth: number, visited: Set<string>): React.ReactNode => {
@@ -355,61 +632,360 @@ export const TeamInfoCenter = () => {
     );
   }
 
+  const tabs: { id: TabId; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
+    { id: 'info', label: 'Informações', icon: Users },
+    { id: 'production', label: 'Produção', icon: BarChart3 },
+    { id: 'structure', label: 'Estrutura', icon: Network },
+  ];
+
   return (
     <div className="mx-auto max-w-7xl space-y-6 p-4 pb-20 sm:p-8">
       <div>
         <h1 className="flex items-center gap-2 text-2xl font-bold text-gray-900 dark:text-white">
           <Users className="h-7 w-7 text-brand-500" />
-          Central de Informações da Equipe
+          Central das Informações da Equipe
         </h1>
         <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-          Dados de contato, níveis e hierarquia de todos os membros da equipe.
+          Dados de contato, produção e estrutura de todos os membros da equipe.
         </p>
       </div>
 
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        {[
-          { label: 'Membros ativos', value: statistics.total, icon: Users },
-          { label: 'Gestores', value: statistics.gestores, icon: UserRound },
-          { label: 'Supervisores', value: statistics.supervisores, icon: Network },
-          { label: 'Aniversários no mês', value: statistics.aniversariosNoMes, icon: Cake },
-        ].map(card => (
-          <div key={card.label} className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-800">
-            <div className="flex items-center gap-2 text-xs font-medium uppercase text-gray-500 dark:text-gray-400">
-              <card.icon className="h-4 w-4 text-brand-500" />
-              {card.label}
+      <div className="flex flex-wrap gap-2 border-b border-gray-200 dark:border-slate-700">
+        {tabs.map(tab => {
+          const Icon = tab.icon;
+          const isActive = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setActiveTab(tab.id)}
+              className={`flex items-center gap-2 border-b-2 px-4 py-3 text-sm font-semibold transition ${
+                isActive
+                  ? 'border-brand-500 text-brand-600 dark:text-brand-300'
+                  : 'border-transparent text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200'
+              }`}
+            >
+              <Icon className="h-4 w-4" />
+              {tab.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {activeTab === 'info' && (
+        <div className="space-y-6">
+          <div className="grid grid-cols-2 gap-4 lg:grid-cols-6">
+            {[
+              { label: 'Membros ativos', value: statistics.total, icon: Users },
+              { label: 'Gestores', value: statistics.gestores, icon: UserRound },
+              { label: 'Supervisores', value: statistics.supervisores, icon: Network },
+              { label: 'Autorizados', value: statistics.autorizados, icon: Check },
+              { label: 'Prévias', value: statistics.previas, icon: Target },
+              { label: 'Aniversários no mês', value: statistics.aniversariosNoMes, icon: Cake },
+            ].map(card => (
+              <div key={card.label} className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-800">
+                <div className="flex items-center gap-2 text-xs font-medium uppercase text-gray-500 dark:text-gray-400">
+                  <card.icon className="h-4 w-4 text-brand-500" />
+                  {card.label}
+                </div>
+                <p className="mt-2 text-2xl font-bold text-gray-900 dark:text-white">{card.value}</p>
+              </div>
+            ))}
+          </div>
+
+          <div className="relative">
+            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+            <Input
+              value={searchTerm}
+              onChange={event => setSearchTerm(event.target.value)}
+              placeholder="Buscar por nome, telefone, e-mail, endereço ou nível..."
+              className="pl-9"
+            />
+          </div>
+
+          <div className="space-y-4">
+            {roots.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-gray-300 bg-white px-6 py-12 text-center text-sm text-gray-500 dark:border-slate-700 dark:bg-slate-800">
+                Nenhum membro ativo encontrado.
+              </div>
+            ) : (
+              roots.map(root => renderMember(root, 0, new Set<string>()))
+            )}
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'production' && (
+        <div className="space-y-6">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2 className="text-lg font-bold text-gray-900 dark:text-white">Produção da equipe</h2>
+              <p className="text-sm text-gray-500 dark:text-gray-400">
+                Dados das comissões importadas. Comissões canceladas não entram no cálculo.
+              </p>
             </div>
-            <p className="mt-2 text-2xl font-bold text-gray-900 dark:text-white">{card.value}</p>
+            <div className="flex items-center gap-2">
+              <Label htmlFor="production-month">Mês</Label>
+              <Input
+                id="production-month"
+                type="month"
+                value={selectedMonth}
+                onChange={event => setSelectedMonth(event.target.value)}
+                className="w-44"
+              />
+            </div>
           </div>
-        ))}
-      </div>
 
-      <div className="relative">
-        <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
-        <Input
-          value={searchTerm}
-          onChange={event => setSearchTerm(event.target.value)}
-          placeholder="Buscar por nome, telefone, e-mail, endereço ou nível..."
-          className="pl-9"
-        />
-      </div>
-
-      <div className="space-y-4">
-        {roots.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-gray-300 bg-white px-6 py-12 text-center text-sm text-gray-500 dark:border-slate-700 dark:bg-slate-800">
-            Nenhum membro ativo encontrado.
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {[
+              {
+                label: `Produção em ${formatMonthLabel(selectedMonth)}`,
+                value: formatCurrency(productionTotals.total),
+                icon: CircleDollarSign,
+              },
+              { label: 'Cotas vendidas', value: formatInteger(productionTotals.quotas), icon: Target },
+              { label: 'Ticket médio por cota', value: formatCurrency(productionTotals.averageTicket), icon: TrendingUp },
+              {
+                label: 'Sem vínculo com membro',
+                value: `${formatInteger(unlinkedProduction.quotas)} cotas`,
+                icon: Users,
+              },
+            ].map(card => (
+              <div key={card.label} className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-800">
+                <div className="flex items-center gap-2 text-xs font-medium uppercase text-gray-500 dark:text-gray-400">
+                  <card.icon className="h-4 w-4 text-brand-500" />
+                  {card.label}
+                </div>
+                <p className="mt-2 text-2xl font-bold text-gray-900 dark:text-white">{card.value}</p>
+              </div>
+            ))}
           </div>
-        ) : (
-          roots.map(root => renderMember(root, 0, new Set<string>()))
-        )}
-      </div>
+
+          <div className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-800">
+            <div className="border-b border-gray-200 px-5 py-4 dark:border-slate-700">
+              <h3 className="font-bold text-gray-900 dark:text-white">Produção por membro</h3>
+              <p className="text-xs text-gray-500 dark:text-gray-400">
+                O vínculo é feito pelo nome do consultor na comissão.
+              </p>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead className="bg-gray-50 text-xs uppercase text-gray-500 dark:bg-slate-900 dark:text-gray-400">
+                  <tr>
+                    <th className="px-5 py-3">Membro</th>
+                    <th className="px-5 py-3">Nível</th>
+                    <th className="px-5 py-3 text-right">Cotas</th>
+                    <th className="px-5 py-3 text-right">Produção</th>
+                    <th className="px-5 py-3 text-right">Ticket médio</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-100 dark:divide-slate-700">
+                  {members
+                    .map(member => ({ member, production: productionByMember.get(member.id) }))
+                    .filter(row => row.production && row.production.quotas > 0)
+                    .sort((a, b) => (b.production?.value || 0) - (a.production?.value || 0))
+                    .map(({ member, production }) => (
+                      <tr key={member.id} className="text-gray-700 dark:text-gray-200">
+                        <td className="px-5 py-3 font-medium">{member.name}</td>
+                        <td className="px-5 py-3">{LEVEL_LABELS[getLevel(member)]}</td>
+                        <td className="px-5 py-3 text-right">{formatInteger(production?.quotas || 0)}</td>
+                        <td className="px-5 py-3 text-right font-semibold">{formatCurrency(production?.value || 0)}</td>
+                        <td className="px-5 py-3 text-right">
+                          {formatCurrency((production?.value || 0) / Math.max(production?.quotas || 1, 1))}
+                        </td>
+                      </tr>
+                    ))}
+                  {unlinkedProduction.quotas > 0 && (
+                    <tr className="text-amber-700 dark:text-amber-300">
+                      <td className="px-5 py-3 font-medium">Comissões sem membro vinculado</td>
+                      <td className="px-5 py-3">—</td>
+                      <td className="px-5 py-3 text-right">{formatInteger(unlinkedProduction.quotas)}</td>
+                      <td className="px-5 py-3 text-right font-semibold">{formatCurrency(unlinkedProduction.value)}</td>
+                      <td className="px-5 py-3 text-right">—</td>
+                    </tr>
+                  )}
+                  {productionTotals.quotas === 0 && (
+                    <tr>
+                      <td colSpan={5} className="px-5 py-10 text-center text-gray-500 dark:text-gray-400">
+                        Nenhuma comissão encontrada para {formatMonthLabel(selectedMonth)}.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'structure' && (
+        <div className="space-y-6">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2 className="text-lg font-bold text-gray-900 dark:text-white">Estrutura visual das equipes</h2>
+              <p className="text-sm text-gray-500 dark:text-gray-400">
+                Equipes nomeadas com líder e membros. O gestor aparece no topo da estrutura.
+              </p>
+            </div>
+            {canEdit && (
+              <Button onClick={() => openTeamDialog(null)}>
+                <Plus className="mr-2 h-4 w-4" />
+                Nova equipe
+              </Button>
+            )}
+          </div>
+
+          <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+            {[
+              { label: 'Autorizados', value: statistics.autorizados },
+              { label: 'Prévias', value: statistics.previas },
+              { label: 'Supervisores', value: statistics.supervisores },
+              { label: 'Equipes montadas', value: teamStructures.length },
+            ].map(card => (
+              <div key={card.label} className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-800">
+                <p className="text-xs font-medium uppercase text-gray-500 dark:text-gray-400">{card.label}</p>
+                <p className="mt-2 text-2xl font-bold text-gray-900 dark:text-white">{card.value}</p>
+              </div>
+            ))}
+          </div>
+
+          <div className="space-y-3">
+            <h3 className="text-sm font-bold uppercase tracking-wide text-gray-500 dark:text-gray-400">Topo da estrutura</h3>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {members.filter(member => getLevel(member) === 'GESTOR').map(member => {
+                const directReports = members.filter(option => option.parentId === member.id).length;
+                const ledTeams = teamStructures.filter(team => team.leaderId === member.id).length;
+                return (
+                  <div key={member.id} className="rounded-xl border-2 border-brand-200 bg-brand-50 p-4 dark:border-brand-800 dark:bg-brand-900/20">
+                    <div className="flex items-center gap-3">
+                      <div className="flex h-10 w-10 items-center justify-center rounded-full bg-brand-500 text-sm font-bold text-white">
+                        {member.name.split(' ').slice(0, 2).map(part => part[0]).join('').toUpperCase()}
+                      </div>
+                      <div>
+                        <p className="font-bold text-gray-900 dark:text-white">{member.name}</p>
+                        <p className="text-xs text-brand-600 dark:text-brand-300">Gestor</p>
+                      </div>
+                    </div>
+                    <div className="mt-3 flex gap-4 text-xs text-gray-600 dark:text-gray-300">
+                      <span>{directReports} abaixo diretamente</span>
+                      <span>{ledTeams} equipes lideradas</span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {teamStructures.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-gray-300 bg-white px-6 py-12 text-center dark:border-slate-700 dark:bg-slate-800">
+              <Network className="mx-auto h-10 w-10 text-gray-300 dark:text-slate-600" />
+              <p className="mt-3 font-semibold text-gray-700 dark:text-gray-200">Nenhuma equipe montada ainda.</p>
+              <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+                Crie equipes com nome próprio e vincule os consultores de cada uma.
+              </p>
+              {canEdit && (
+                <Button className="mt-4" onClick={() => openTeamDialog(null)}>
+                  <Plus className="mr-2 h-4 w-4" />
+                  Criar primeira equipe
+                </Button>
+              )}
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3">
+              {[...teamStructures]
+                .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'))
+                .map(team => {
+                  const teamMembersList = members.filter(member =>
+                    team.memberIds.includes(member.id) || team.leaderId === member.id,
+                  );
+                  const counts = getRoleCounts(teamMembersList);
+                  const production = getTeamProduction(team);
+                  const leader = members.find(member => member.id === team.leaderId);
+
+                  return (
+                    <div key={team.id} className="flex flex-col rounded-xl border border-gray-200 bg-white p-5 shadow-sm dark:border-slate-700 dark:bg-slate-800">
+                      <div className="flex items-start justify-between gap-3">
+                        <div>
+                          <h3 className="text-lg font-bold text-gray-900 dark:text-white">{team.name}</h3>
+                          <p className="text-xs text-gray-500 dark:text-gray-400">
+                            Líder: {leader?.name || 'Não definido'}
+                          </p>
+                        </div>
+                        {canEdit && (
+                          <div className="flex gap-1">
+                            <Button variant="ghost" size="icon" onClick={() => openTeamDialog(team)} title="Editar equipe">
+                              <Pencil className="h-4 w-4" />
+                            </Button>
+                            <Button variant="ghost" size="icon" onClick={() => handleDeleteTeam(team)} title="Excluir equipe">
+                              <Trash2 className="h-4 w-4 text-red-500" />
+                            </Button>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="mt-4 grid grid-cols-2 gap-2 text-xs">
+                        <div className="rounded-lg bg-blue-50 px-3 py-2 dark:bg-blue-900/20">
+                          <p className="text-blue-600 dark:text-blue-300">Autorizados</p>
+                          <p className="text-base font-bold text-blue-700 dark:text-blue-200">{counts.autorizados}</p>
+                        </div>
+                        <div className="rounded-lg bg-amber-50 px-3 py-2 dark:bg-amber-900/20">
+                          <p className="text-amber-600 dark:text-amber-300">Prévias</p>
+                          <p className="text-base font-bold text-amber-700 dark:text-amber-200">{counts.previas}</p>
+                        </div>
+                        <div className="rounded-lg bg-purple-50 px-3 py-2 dark:bg-purple-900/20">
+                          <p className="text-purple-600 dark:text-purple-300">Supervisores</p>
+                          <p className="text-base font-bold text-purple-700 dark:text-purple-200">{counts.supervisores}</p>
+                        </div>
+                        <div className="rounded-lg bg-green-50 px-3 py-2 dark:bg-green-900/20">
+                          <p className="text-green-600 dark:text-green-300">Produção no mês</p>
+                          <p className="text-sm font-bold text-green-700 dark:text-green-200">{formatCurrency(production.value)}</p>
+                        </div>
+                      </div>
+
+                      <div className="mt-4 border-t border-gray-100 pt-3 dark:border-slate-700">
+                        <p className="mb-2 text-xs font-semibold uppercase text-gray-500 dark:text-gray-400">
+                          Membros ({teamMembersList.length}) · {formatInteger(production.quotas)} cotas
+                        </p>
+                        <div className="flex flex-wrap gap-2">
+                          {teamMembersList.map(member => (
+                            <span
+                              key={member.id}
+                              className="rounded-full bg-slate-100 px-2.5 py-1 text-xs text-slate-700 dark:bg-slate-700 dark:text-slate-200"
+                              title={member.roles.join(', ')}
+                            >
+                              {member.name}
+                              <span className="ml-1 text-[10px] text-gray-400">({LEVEL_LABELS[getLevel(member)]})</span>
+                            </span>
+                          ))}
+                          {teamMembersList.length === 0 && (
+                            <span className="text-sm text-gray-500 dark:text-gray-400">Nenhum membro vinculado.</span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+            </div>
+          )}
+        </div>
+      )}
 
       {editingMember && (
         <MemberEditDialog
           member={editingMember}
           members={members}
           onClose={() => setEditingId(null)}
-          onSave={handleSave}
+          onSave={handleSaveMember}
+        />
+      )}
+
+      {teamDialogOpen && (
+        <TeamDialog
+          key={editingTeam?.id || 'new-team'}
+          initial={editingTeam}
+          members={members}
+          onClose={() => { setTeamDialogOpen(false); setEditingTeam(null); }}
+          onSave={handleSaveTeam}
         />
       )}
     </div>
