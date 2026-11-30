@@ -588,7 +588,8 @@ export const TeamInfoCenter = () => {
 
   const monthCommissions = useMemo(
     () => commissions.filter(commission => {
-      if (commission.status === 'Cancelado') return false;
+      // Mesmo critério do histórico de comissões: todas as comissões do
+      // período entram na soma, inclusive as canceladas.
       if (!hasCommissionRange) return getCommissionMonth(commission.date) === selectedMonth;
       const date = getCommissionDate(commission.date);
       if (!date) return false;
@@ -600,10 +601,14 @@ export const TeamInfoCenter = () => {
   const productionTotals = useMemo(() => {
     const total = monthCommissions.reduce((sum, commission) => sum + (Number(commission.value) || 0), 0);
     const quotas = monthCommissions.length;
+    const cancelled = monthCommissions.filter(commission => commission.status === 'Cancelado');
+    const cancelledValue = cancelled.reduce((sum, commission) => sum + (Number(commission.value) || 0), 0);
     return {
       total,
       quotas,
       averageTicket: quotas > 0 ? total / quotas : 0,
+      cancelledValue,
+      cancelledCount: cancelled.length,
     };
   }, [monthCommissions]);
 
@@ -916,7 +921,11 @@ export const TeamInfoCenter = () => {
             <div>
               <h2 className="text-lg font-bold text-gray-900 dark:text-white">Produção da equipe</h2>
               <p className="text-sm text-gray-500 dark:text-gray-400">
-                Dados das comissões importadas. Comissões canceladas não entram no cálculo.
+                Dados das comissões importadas, com o mesmo critério do histórico de comissões
+                {productionTotals.cancelledCount > 0 && (
+                  <> — inclui {formatCurrency(productionTotals.cancelledValue)} em {formatInteger(productionTotals.cancelledCount)} comiss{productionTotals.cancelledCount === 1 ? 'ão' : 'ões'} cancelada{productionTotals.cancelledCount === 1 ? '' : 's'}</>
+                )}
+                .
               </p>
             </div>
             <div className="flex flex-wrap items-center justify-end gap-2">
