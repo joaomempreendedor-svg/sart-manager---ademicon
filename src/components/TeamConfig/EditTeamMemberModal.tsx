@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { X, Save, Loader2, Mail, CalendarDays, User, Shield, Crown, Star, UserCheck } from 'lucide-react'; // Adicionado UserCheck
+import { X, Save, Loader2, Mail, CalendarDays, User, Shield, Crown, Network, UserCheck } from 'lucide-react'; // Adicionado UserCheck
 import { TeamMember, TeamRole } from '@/types';
 import { formatCpf } from '@/utils/authUtils';
 import {
@@ -107,7 +107,7 @@ export const EditTeamMemberModal: React.FC<EditTeamMemberModalProps> = ({ isOpen
   const getRoleIcon = (role: TeamRole) => {
     switch(role) {
         case 'GESTOR': return <Crown className="w-4 h-4 text-blue-500" />;
-        case 'ANJO': return <Star className="w-4 h-4 text-yellow-500" />;
+        case 'SUPERVISOR': return <Network className="w-4 h-4 text-purple-500" />;
         case 'AUTORIZADO': return <Shield className="w-4 h-4 text-green-500" />;
         case 'SECRETARIA': return <UserCheck className="w-4 h-4 text-purple-500" />; // Ícone para SECRETARIA
         default: return <User className="w-4 h-4 text-gray-500" />;

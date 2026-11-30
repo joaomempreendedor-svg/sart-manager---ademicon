@@ -81,7 +81,7 @@ export const CandidateDetail = () => {
   const [isUpdatingResponsible, setIsUpdatingResponsible] = useState(false);
 
   const responsibleMembers = useMemo(() => {
-    return teamMembers.filter((m) => m.isActive && (m.roles.includes('GESTOR') || m.roles.includes('ANJO')));
+    return teamMembers.filter((m) => m.isActive && (m.roles.includes('GESTOR') || m.roles.includes('SUPERVISOR')));
   }, [teamMembers]);
 
   const stageOptions = useMemo(() => normalizeHiringPipelineColumns(hiringPipelineColumns), [hiringPipelineColumns]);

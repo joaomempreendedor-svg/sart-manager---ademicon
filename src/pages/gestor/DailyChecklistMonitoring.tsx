@@ -44,7 +44,7 @@ export const DailyChecklistMonitoring = () => {
   // Membros que podem ter checklists (incluindo Secretaria)
   const assignableMembers = useMemo(() => {
     return teamMembers
-      .filter(m => m.isActive && (m.roles.includes('PRÉVIA') || m.roles.includes('AUTORIZADO') || m.roles.includes('SECRETARIA') || m.roles.includes('GESTOR') || m.roles.includes('ANJO')))
+      .filter(m => m.isActive && (m.roles.includes('PRÉVIA') || m.roles.includes('AUTORIZADO') || m.roles.includes('SECRETARIA') || m.roles.includes('GESTOR') || m.roles.includes('SUPERVISOR')))
       .sort((a, b) => a.name.localeCompare(b.name));
   }, [teamMembers]);
 

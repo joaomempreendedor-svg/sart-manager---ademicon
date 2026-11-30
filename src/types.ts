@@ -264,7 +264,7 @@ export interface SupportMaterialAssignment {
   created_at: string;
 }
 
-export type TeamRole = 'PRÉVIA' | 'AUTORIZADO' | 'GESTOR' | 'ANJO' | 'SECRETARIA' | 'CONSULTOR' | 'SUPERVISOR' | 'INDICADOR';
+export type TeamRole = 'PRÉVIA' | 'AUTORIZADO' | 'GESTOR' | 'SECRETARIA' | 'CONSULTOR' | 'SUPERVISOR' | 'INDICADOR';
 
 export interface TeamMember {
   id: string;

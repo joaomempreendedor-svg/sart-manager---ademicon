@@ -6,6 +6,7 @@ import {
   Cake,
   Check,
   CircleDollarSign,
+  Crown,
   Loader2,
   Mail,
   MapPin,
@@ -35,7 +36,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
-import { useApp } from '@/context/AppContext';
+import { JOAO_GESTOR_AUTH_ID, useApp } from '@/context/AppContext';
 import { useAuth } from '@/context/AuthContext';
 import { TeamConfig } from '@/pages/TeamConfig';
 import { normalizeImportKey } from '@/lib/commissionImport';
@@ -104,6 +105,70 @@ const findMemberByConsultant = (consultant: string, members: TeamMember[]) => {
     );
   });
 };
+
+const LEVEL_CHIP_CLASSES: Record<HierarchyLevel, string> = {
+  GESTOR: 'bg-brand-100 text-brand-700 dark:bg-brand-900/30 dark:text-brand-300',
+  SUPERVISOR: 'bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-300',
+  CONSULTOR: 'bg-slate-100 text-slate-700 dark:bg-slate-700 dark:text-slate-200',
+  INDICADOR: 'bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-300',
+};
+
+const TEAM_ACCENTS = [
+  'bg-brand-500',
+  'bg-purple-500',
+  'bg-emerald-500',
+  'bg-amber-500',
+  'bg-sky-500',
+  'bg-fuchsia-500',
+];
+
+const TEAM_SEGMENT_COLORS = [
+  'bg-white/90',
+  'bg-sky-300',
+  'bg-emerald-300',
+  'bg-amber-300',
+  'bg-fuchsia-300',
+  'bg-teal-300',
+];
+
+const ORG_CHART_STYLES = `
+.sart-org, .sart-org ul { list-style: none; margin: 0; padding: 0; }
+.sart-org ul { position: relative; display: flex; flex-wrap: wrap; justify-content: center; gap: 1.25rem; padding-top: 2.5rem; }
+.sart-org li { position: relative; text-align: center; }
+.sart-org li::before, .sart-org li::after {
+  content: ''; position: absolute; top: 0; right: 50%; width: 50%; height: 2.5rem;
+  border-top: 2px solid #a5b4fc; box-sizing: border-box;
+}
+.sart-org li::after { right: auto; left: 50%; border-left: 2px solid #a5b4fc; }
+.sart-org li:only-child::before, .sart-org li:only-child::after { display: none; }
+.sart-org li:first-child::before, .sart-org li:last-child::after { border: 0 none; }
+.sart-org li:last-child::before { border-right: 2px solid #a5b4fc; border-radius: 0 12px 0 0; }
+.sart-org li:first-child::after { border-radius: 12px 0 0 0; }
+.sart-org ul ul::before {
+  content: ''; position: absolute; top: 0; left: 50%; height: 2.5rem;
+  border-left: 2px solid #a5b4fc; transform: translateX(-50%);
+}
+.sart-org > ul::before { display: none; }
+@media (max-width: 640px) {
+  .sart-org ul { flex-direction: column; align-items: flex-start; padding: 0 0 0 1.75rem; gap: 1rem; }
+  .sart-org ul ul::before { left: 0; height: 100%; transform: none; }
+  .sart-org li { text-align: left; width: 100%; }
+  .sart-org li::before, .sart-org li::after { display: none; }
+  .sart-org li:not(:only-child)::before {
+    display: block; top: 2rem; left: -1.75rem; right: auto; width: 1.75rem; height: 2px;
+    border-top: 2px solid #a5b4fc; border-radius: 0;
+  }
+}
+`;
+
+const getInitials = (name: string) =>
+  name
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map(part => part[0] || '')
+    .join('')
+    .toUpperCase() || '—';
 
 const createId = () =>
   typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
@@ -266,13 +331,14 @@ const MemberEditDialog: React.FC<MemberEditDialogProps> = ({ member, members, on
 
 type TeamDialogProps = {
   initial: TeamStructure | null;
+  initialName?: string;
   members: TeamMember[];
   onClose: () => void;
   onSave: (team: TeamStructure) => void;
 };
 
-const TeamDialog: React.FC<TeamDialogProps> = ({ initial, members, onClose, onSave }) => {
-  const [name, setName] = useState(initial?.name || '');
+const TeamDialog: React.FC<TeamDialogProps> = ({ initial, initialName = '', members, onClose, onSave }) => {
+  const [name, setName] = useState(initial?.name || initialName);
   const [leaderId, setLeaderId] = useState(initial?.leaderId || '');
   const [memberIds, setMemberIds] = useState<string[]>(initial?.memberIds || []);
   const [searchTerm, setSearchTerm] = useState('');
@@ -408,6 +474,7 @@ export const TeamInfoCenter = () => {
   const [selectedMonth, setSelectedMonth] = useState(() => new Date().toISOString().slice(0, 7));
   const [teamDialogOpen, setTeamDialogOpen] = useState(false);
   const [editingTeam, setEditingTeam] = useState<TeamStructure | null>(null);
+  const [newTeamName, setNewTeamName] = useState('');
 
   const canEdit = user?.role === 'GESTOR' || user?.role === 'ADMIN';
 
@@ -552,6 +619,66 @@ export const TeamInfoCenter = () => {
     );
   };
 
+  const sartAdmin =
+    members.find(member => member.authUserId === JOAO_GESTOR_AUTH_ID)
+    || members.find(member => getLevel(member) === 'GESTOR')
+    || members[0]
+    || null;
+
+  const teamCards = [...teamStructures]
+    .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'))
+    .map((team, index) => {
+      const teamMembersList = members.filter(member =>
+        team.memberIds.includes(member.id) || team.leaderId === member.id,
+      );
+      return {
+        team,
+        index,
+        members: teamMembersList,
+        leader: teamMembersList.find(member => member.id === team.leaderId) || null,
+        counts: getRoleCounts(teamMembersList),
+        production: getTeamProduction(team),
+      };
+    });
+
+  const assignedIds = new Set(
+    teamCards.flatMap(card => [card.team.leaderId, ...card.team.memberIds].filter(Boolean)) as string[],
+  );
+  const unassignedMembers = members.filter(member => !assignedIds.has(member.id));
+  const unassignedProduction = unassignedMembers.reduce(
+    (acc, member) => {
+      const current = productionByMember.get(member.id);
+      return {
+        value: acc.value + (current?.value || 0),
+        quotas: acc.quotas + (current?.quotas || 0),
+      };
+    },
+    { value: 0, quotas: 0 },
+  );
+  const structuredProduction = teamCards.reduce(
+    (acc, card) => ({ value: acc.value + card.production.value, quotas: acc.quotas + card.production.quotas }),
+    { value: 0, quotas: 0 },
+  );
+
+  const productionSegments = [
+    ...teamCards.map(card => ({
+      label: card.team.name,
+      value: card.production.value,
+      color: TEAM_SEGMENT_COLORS[card.index % TEAM_SEGMENT_COLORS.length],
+    })),
+    ...(unassignedProduction.value > 0
+      ? [{ label: 'Sem equipe', value: unassignedProduction.value, color: 'bg-slate-400' }]
+      : []),
+    ...(unlinkedProduction.value > 0
+      ? [{ label: 'Sem vínculo', value: unlinkedProduction.value, color: 'bg-rose-300' }]
+      : []),
+  ].filter(segment => segment.value > 0);
+
+  const getSegmentPercent = (value: number) =>
+    productionTotals.total > 0 ? Math.round((value / productionTotals.total) * 100) : 0;
+
+  const suggestedTeams = ['Equipe Kaio', 'Equipe Israel', 'Equipe João'];
+
   const handleSaveMember = async (id: string, updates: Partial<TeamMember>) => {
     try {
       await updateTeamMember(id, updates);
@@ -567,6 +694,7 @@ export const TeamInfoCenter = () => {
     toast.success('Equipe salva!');
     setTeamDialogOpen(false);
     setEditingTeam(null);
+    setNewTeamName('');
   };
 
   const handleDeleteTeam = (team: TeamStructure) => {
@@ -575,8 +703,9 @@ export const TeamInfoCenter = () => {
     toast.success('Equipe excluída!');
   };
 
-  const openTeamDialog = (team: TeamStructure | null) => {
+  const openTeamDialog = (team: TeamStructure | null, suggestedName = '') => {
     setEditingTeam(team);
+    setNewTeamName(team ? '' : suggestedName);
     setTeamDialogOpen(true);
   };
 
@@ -862,162 +991,311 @@ export const TeamInfoCenter = () => {
 
       {activeTab === 'structure' && (
         <div className="space-y-6">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <style>{ORG_CHART_STYLES}</style>
+
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <h2 className="text-lg font-bold text-gray-900 dark:text-white">Estrutura visual das equipes</h2>
-              <p className="text-sm text-gray-500 dark:text-gray-400">
-                Equipes nomeadas com líder e membros. O gestor aparece no topo da estrutura.
+              <h2 className="text-xl font-black text-gray-900 dark:text-white">Estrutura da Equipe SART</h2>
+              <p className="mt-1 max-w-3xl text-sm text-gray-500 dark:text-gray-400">
+                Todas as equipes abaixo compõem a produção da Equipe SART, administrada por João. ANJO e SUPERVISOR são o mesmo nível e aparecem apenas como Supervisor.
               </p>
             </div>
             {canEdit && (
-              <Button onClick={() => openTeamDialog(null)}>
-                <Plus className="mr-2 h-4 w-4" />
-                Nova equipe
-              </Button>
+              <div className="flex flex-wrap gap-2">
+                {suggestedTeams.map(name => {
+                  const exists = teamStructures.some(team => team.name.trim().toLowerCase() === name.toLowerCase());
+                  return (
+                    <Button
+                      key={name}
+                      variant="outline"
+                      size="sm"
+                      disabled={exists}
+                      onClick={() => openTeamDialog(null, name)}
+                      title={exists ? 'Essa equipe já existe' : `Criar ${name}`}
+                    >
+                      <Plus className="mr-1 h-3.5 w-3.5" />
+                      {name}
+                    </Button>
+                  );
+                })}
+                <Button size="sm" onClick={() => openTeamDialog(null)}>
+                  <Plus className="mr-1 h-3.5 w-3.5" />
+                  Nova equipe
+                </Button>
+              </div>
             )}
           </div>
 
           <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
             {[
-              { label: 'Autorizados', value: statistics.autorizados },
-              { label: 'Prévias', value: statistics.previas },
-              { label: 'Supervisores', value: statistics.supervisores },
-              { label: 'Indicadores', value: statistics.indicadores },
-              { label: 'Equipes montadas', value: teamStructures.length },
+              { label: 'Equipes na SART', value: teamCards.length },
+              { label: 'Membros vinculados', value: assignedIds.size },
+              { label: 'Produção das equipes', value: formatCurrency(structuredProduction.value) },
+              { label: 'Cotas das equipes', value: formatInteger(structuredProduction.quotas) },
+              { label: 'Cobertura da produção', value: `${getSegmentPercent(structuredProduction.value + unassignedProduction.value)}%` },
             ].map(card => (
               <div key={card.label} className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-800">
                 <p className="text-xs font-medium uppercase text-gray-500 dark:text-gray-400">{card.label}</p>
-                <p className="mt-2 text-2xl font-bold text-gray-900 dark:text-white">{card.value}</p>
+                <p className="mt-2 text-xl font-black text-gray-900 dark:text-white">{card.value}</p>
               </div>
             ))}
           </div>
 
-          <div className="space-y-3">
-            <h3 className="text-sm font-bold uppercase tracking-wide text-gray-500 dark:text-gray-400">Topo da estrutura</h3>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {members.filter(member => getLevel(member) === 'GESTOR').map(member => {
-                const directReports = members.filter(option => option.parentId === member.id).length;
-                const ledTeams = teamStructures.filter(team => team.leaderId === member.id).length;
-                return (
-                  <div key={member.id} className="rounded-xl border-2 border-brand-200 bg-brand-50 p-4 dark:border-brand-800 dark:bg-brand-900/20">
-                    <div className="flex items-center gap-3">
-                      <div className="flex h-10 w-10 items-center justify-center rounded-full bg-brand-500 text-sm font-bold text-white">
-                        {member.name.split(' ').slice(0, 2).map(part => part[0]).join('').toUpperCase()}
-                      </div>
-                      <div>
-                        <p className="font-bold text-gray-900 dark:text-white">{member.name}</p>
-                        <p className="text-xs text-brand-600 dark:text-brand-300">Gestor</p>
-                      </div>
-                    </div>
-                    <div className="mt-3 flex gap-4 text-xs text-gray-600 dark:text-gray-300">
-                      <span>{directReports} abaixo diretamente</span>
-                      <span>{ledTeams} equipes lideradas</span>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
-          {teamStructures.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-gray-300 bg-white px-6 py-12 text-center dark:border-slate-700 dark:bg-slate-800">
-              <Network className="mx-auto h-10 w-10 text-gray-300 dark:text-slate-600" />
-              <p className="mt-3 font-semibold text-gray-700 dark:text-gray-200">Nenhuma equipe montada ainda.</p>
-              <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-                Crie equipes com nome próprio e vincule os consultores de cada uma.
-              </p>
-              {canEdit && (
-                <Button className="mt-4" onClick={() => openTeamDialog(null)}>
-                  <Plus className="mr-2 h-4 w-4" />
-                  Criar primeira equipe
-                </Button>
-              )}
+          {isDataLoading ? (
+            <div className="flex items-center justify-center gap-2 rounded-2xl border border-gray-200 bg-white py-16 text-gray-500 dark:border-slate-700 dark:bg-slate-800">
+              <Loader2 className="h-5 w-5 animate-spin" />
+              Carregando estrutura...
             </div>
           ) : (
-            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3">
-              {[...teamStructures]
-                .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'))
-                .map(team => {
-                  const teamMembersList = members.filter(member =>
-                    team.memberIds.includes(member.id) || team.leaderId === member.id,
-                  );
-                  const counts = getRoleCounts(teamMembersList);
-                  const production = getTeamProduction(team);
-                  const leader = members.find(member => member.id === team.leaderId);
-
-                  return (
-                    <div key={team.id} className="flex flex-col rounded-xl border border-gray-200 bg-white p-5 shadow-sm dark:border-slate-700 dark:bg-slate-800">
-                      <div className="flex items-start justify-between gap-3">
-                        <div>
-                          <h3 className="text-lg font-bold text-gray-900 dark:text-white">{team.name}</h3>
-                          <p className="text-xs text-gray-500 dark:text-gray-400">
-                            Líder: {leader?.name || 'Não definido'}
-                          </p>
-                        </div>
-                        {canEdit && (
-                          <div className="flex gap-1">
-                            <Button variant="ghost" size="icon" onClick={() => openTeamDialog(team)} title="Editar equipe">
-                              <Pencil className="h-4 w-4" />
-                            </Button>
-                            <Button variant="ghost" size="icon" onClick={() => handleDeleteTeam(team)} title="Excluir equipe">
-                              <Trash2 className="h-4 w-4 text-red-500" />
-                            </Button>
+            <div className="sart-org overflow-x-auto rounded-3xl border border-indigo-100 bg-gradient-to-b from-slate-50 to-white p-4 shadow-inner dark:border-slate-700 dark:from-slate-900 dark:to-slate-800 sm:p-8">
+              <ul>
+                <li>
+                  <div className="relative mx-auto w-full max-w-3xl overflow-hidden rounded-3xl border border-brand-400/40 bg-gradient-to-br from-brand-700 via-brand-600 to-indigo-700 p-6 text-white shadow-2xl ring-4 ring-brand-100 dark:ring-brand-900/40">
+                    <div className="pointer-events-none absolute -right-12 -top-12 h-40 w-40 rounded-full bg-white/10 blur-2xl" />
+                    <div className="relative flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
+                      <div className="flex items-center gap-4">
+                        <div className="relative">
+                          <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-white/15 text-xl font-black ring-2 ring-white/30 backdrop-blur">
+                            {sartAdmin ? getInitials(sartAdmin.name) : 'SART'}
                           </div>
-                        )}
-                      </div>
-
-                      <div className="mt-4 grid grid-cols-2 gap-2 text-xs sm:grid-cols-3">
-                        <div className="rounded-lg bg-blue-50 px-3 py-2 dark:bg-blue-900/20">
-                          <p className="text-blue-600 dark:text-blue-300">Autorizados</p>
-                          <p className="text-base font-bold text-blue-700 dark:text-blue-200">{counts.autorizados}</p>
+                          <span className="absolute -bottom-2 -right-2 flex h-7 w-7 items-center justify-center rounded-full bg-amber-400 text-amber-950 shadow-lg">
+                            <Crown className="h-4 w-4" />
+                          </span>
                         </div>
-                        <div className="rounded-lg bg-amber-50 px-3 py-2 dark:bg-amber-900/20">
-                          <p className="text-amber-600 dark:text-amber-300">Prévias</p>
-                          <p className="text-base font-bold text-amber-700 dark:text-amber-200">{counts.previas}</p>
-                        </div>
-                        <div className="rounded-lg bg-purple-50 px-3 py-2 dark:bg-purple-900/20">
-                          <p className="text-purple-600 dark:text-purple-300">Supervisores</p>
-                          <p className="text-base font-bold text-purple-700 dark:text-purple-200">{counts.supervisores}</p>
-                        </div>
-                        <div className="rounded-lg bg-orange-50 px-3 py-2 dark:bg-orange-900/20">
-                          <p className="text-orange-600 dark:text-orange-300">Indicadores</p>
-                          <p className="text-base font-bold text-orange-700 dark:text-orange-200">
-                            {teamMembersList.filter(member => getLevel(member) === 'INDICADOR').length}
+                        <div>
+                          <p className="text-[10px] font-bold uppercase tracking-[0.25em] text-brand-100">Matriz · Administração</p>
+                          <h3 className="text-2xl font-black tracking-tight sm:text-3xl">Equipe SART</h3>
+                          <p className="text-sm text-brand-50">
+                            {sartAdmin?.name || 'João'} administra toda a produção
                           </p>
                         </div>
-                        <div className="rounded-lg bg-green-50 px-3 py-2 dark:bg-green-900/20">
-                          <p className="text-green-600 dark:text-green-300">Produção no mês</p>
-                          <p className="text-sm font-bold text-green-700 dark:text-green-200">{formatCurrency(production.value)}</p>
-                        </div>
-                        <div className="rounded-lg bg-emerald-50 px-3 py-2 dark:bg-emerald-900/20">
-                          <p className="text-emerald-600 dark:text-emerald-300">Cotas vendidas</p>
-                          <p className="text-base font-bold text-emerald-700 dark:text-emerald-200">{formatInteger(production.quotas)}</p>
-                        </div>
                       </div>
-
-                      <div className="mt-4 border-t border-gray-100 pt-3 dark:border-slate-700">
-                        <p className="mb-2 text-xs font-semibold uppercase text-gray-500 dark:text-gray-400">
-                          Membros ({teamMembersList.length}) · {formatInteger(production.quotas)} cotas
+                      <div className="rounded-2xl border border-white/20 bg-white/10 px-5 py-3 backdrop-blur sm:text-right">
+                        <p className="text-[11px] font-bold uppercase tracking-wider text-brand-100">
+                          Produção SART · {formatMonthLabel(selectedMonth)}
                         </p>
-                        <div className="flex flex-wrap gap-2">
-                          {teamMembersList.map(member => (
-                            <span
-                              key={member.id}
-                              className="rounded-full bg-slate-100 px-2.5 py-1 text-xs text-slate-700 dark:bg-slate-700 dark:text-slate-200"
-                              title={member.roles.join(', ')}
-                            >
-                              {member.name}
-                              <span className="ml-1 text-[10px] text-gray-400">({LEVEL_LABELS[getLevel(member)]})</span>
-                            </span>
-                          ))}
-                          {teamMembersList.length === 0 && (
-                            <span className="text-sm text-gray-500 dark:text-gray-400">Nenhum membro vinculado.</span>
-                          )}
-                        </div>
+                        <p className="mt-1 text-3xl font-black">{formatCurrency(productionTotals.total)}</p>
+                        <p className="text-xs text-brand-100">
+                          {formatInteger(productionTotals.quotas)} cotas · ticket médio {formatCurrency(productionTotals.averageTicket)}
+                        </p>
                       </div>
                     </div>
-                  );
-                })}
+
+                    <div className="relative mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
+                      {[
+                        { label: 'Equipes', value: teamCards.length, icon: Network },
+                        { label: 'Membros', value: members.length, icon: Users },
+                        { label: 'Supervisores', value: statistics.supervisores, icon: Shield },
+                        { label: 'Indicadores', value: statistics.indicadores, icon: Target },
+                      ].map(card => {
+                        const Icon = card.icon;
+                        return (
+                          <div key={card.label} className="rounded-xl border border-white/15 bg-white/10 px-3 py-2.5 backdrop-blur">
+                            <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-brand-100">
+                              <Icon className="h-3.5 w-3.5" /> {card.label}
+                            </p>
+                            <p className="mt-1 text-xl font-black">{card.value}</p>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    <div className="relative mt-5 rounded-2xl bg-black/15 p-4">
+                      <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold text-brand-50">
+                        <span>Participação das equipes na produção SART</span>
+                        <span>
+                          {formatCurrency(structuredProduction.value + unassignedProduction.value)} de {formatCurrency(productionTotals.total)}
+                        </span>
+                      </div>
+                      {productionSegments.length > 0 ? (
+                        <>
+                          <div className="flex h-3.5 overflow-hidden rounded-full bg-white/20">
+                            {productionSegments.map(segment => (
+                              <div
+                                key={segment.label}
+                                className={`h-full ${segment.color}`}
+                                style={{ width: `${Math.max(getSegmentPercent(segment.value), 1)}%` }}
+                                title={`${segment.label}: ${formatCurrency(segment.value)}`}
+                              />
+                            ))}
+                          </div>
+                          <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1">
+                            {productionSegments.map(segment => (
+                              <span key={segment.label} className="inline-flex items-center gap-1.5 text-[11px] text-brand-50">
+                                <span className={`h-2.5 w-2.5 rounded-full ${segment.color}`} />
+                                {segment.label} · {formatCurrency(segment.value)} ({getSegmentPercent(segment.value)}%)
+                              </span>
+                            ))}
+                          </div>
+                        </>
+                      ) : (
+                        <p className="text-xs text-brand-100">Nenhuma comissão encontrada para {formatMonthLabel(selectedMonth)}.</p>
+                      )}
+                    </div>
+                  </div>
+
+                  <ul>
+                    {teamCards.map(card => {
+                      const leaderLevel = card.leader ? getLevel(card.leader) : null;
+                      const accent = TEAM_ACCENTS[card.index % TEAM_ACCENTS.length];
+                      return (
+                        <li key={card.team.id}>
+                          <div className="relative flex h-full w-[340px] max-w-full flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white p-5 text-left shadow-lg transition hover:-translate-y-1 hover:shadow-2xl dark:border-slate-700 dark:bg-slate-800">
+                            <div className={`absolute inset-x-0 top-0 h-1.5 ${accent}`} />
+                            <div className="flex items-start justify-between gap-2 pt-1">
+                              <div className="min-w-0">
+                                <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-gray-400">Equipe {card.index + 1}</p>
+                                <h4 className="truncate text-lg font-black text-gray-900 dark:text-white">{card.team.name}</h4>
+                              </div>
+                              {canEdit && (
+                                <div className="flex shrink-0 gap-1">
+                                  <Button variant="ghost" size="icon" onClick={() => openTeamDialog(card.team)} title="Editar equipe">
+                                    <Pencil className="h-4 w-4" />
+                                  </Button>
+                                  <Button variant="ghost" size="icon" onClick={() => handleDeleteTeam(card.team)} title="Excluir equipe">
+                                    <Trash2 className="h-4 w-4 text-red-500" />
+                                  </Button>
+                                </div>
+                              )}
+                            </div>
+
+                            <div className="mt-4 flex items-center gap-3 rounded-xl border border-brand-100 bg-brand-50/70 p-3 dark:border-brand-900/40 dark:bg-brand-900/10">
+                              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-brand-500 text-sm font-black text-white shadow">
+                                {card.leader ? getInitials(card.leader.name) : '?'}
+                              </div>
+                              <div className="min-w-0">
+                                <p className="text-[10px] font-bold uppercase tracking-wider text-brand-600 dark:text-brand-300">Líder direto</p>
+                                <p className="truncate font-bold text-gray-900 dark:text-white">{card.leader?.name || 'Não definido'}</p>
+                                {leaderLevel && (
+                                  <span className={`mt-1 inline-block rounded-full px-2 py-0.5 text-[10px] font-bold ${LEVEL_CHIP_CLASSES[leaderLevel]}`}>
+                                    {LEVEL_LABELS[leaderLevel]}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+
+                            <div className="mt-4 grid grid-cols-2 gap-2">
+                              <div className="rounded-xl bg-green-50 p-3 dark:bg-green-900/20">
+                                <p className="text-[10px] font-bold uppercase text-green-600 dark:text-green-300">Produção</p>
+                                <p className="text-sm font-black text-green-700 dark:text-green-200">{formatCurrency(card.production.value)}</p>
+                              </div>
+                              <div className="rounded-xl bg-emerald-50 p-3 dark:bg-emerald-900/20">
+                                <p className="text-[10px] font-bold uppercase text-emerald-600 dark:text-emerald-300">Cotas</p>
+                                <p className="text-base font-black text-emerald-700 dark:text-emerald-200">{formatInteger(card.production.quotas)}</p>
+                              </div>
+                              <div className="rounded-xl bg-blue-50 p-3 dark:bg-blue-900/20">
+                                <p className="text-[10px] font-bold uppercase text-blue-600 dark:text-blue-300">Autorizados</p>
+                                <p className="text-base font-black text-blue-700 dark:text-blue-200">{card.counts.autorizados}</p>
+                              </div>
+                              <div className="rounded-xl bg-amber-50 p-3 dark:bg-amber-900/20">
+                                <p className="text-[10px] font-bold uppercase text-amber-600 dark:text-amber-300">Prévias</p>
+                                <p className="text-base font-black text-amber-700 dark:text-amber-200">{card.counts.previas}</p>
+                              </div>
+                            </div>
+
+                            <div className="mt-4 min-h-[64px] flex-1">
+                              <p className="mb-2 text-[10px] font-bold uppercase tracking-wider text-gray-400">
+                                Integrantes ({card.members.length}) · {card.counts.supervisores} supervisores · {card.members.filter(member => getLevel(member) === 'INDICADOR').length} indicadores
+                              </p>
+                              <div className="flex flex-wrap gap-1.5">
+                                {card.members.map(member => {
+                                  const level = getLevel(member);
+                                  return (
+                                    <span
+                                      key={member.id}
+                                      className={`inline-flex items-center gap-1.5 rounded-full px-2 py-1 text-[11px] font-semibold ${LEVEL_CHIP_CLASSES[level]}`}
+                                      title={`${member.name} — ${LEVEL_LABELS[level]}`}
+                                    >
+                                      <span className="flex h-4 w-4 items-center justify-center rounded-full bg-white/60 text-[8px] font-black">
+                                        {getInitials(member.name)}
+                                      </span>
+                                      {member.name}
+                                    </span>
+                                  );
+                                })}
+                                {card.members.length === 0 && (
+                                  <span className="text-xs text-gray-500 dark:text-gray-400">Nenhum membro vinculado.</span>
+                                )}
+                              </div>
+                            </div>
+
+                            <div className="mt-4 border-t border-gray-100 pt-3 dark:border-slate-700">
+                              <div className="mb-1.5 flex items-center justify-between text-[11px] text-gray-500 dark:text-gray-400">
+                                <span>Participação na SART</span>
+                                <span className="font-bold">{getSegmentPercent(card.production.value)}%</span>
+                              </div>
+                              <div className="h-2 overflow-hidden rounded-full bg-gray-100 dark:bg-slate-700">
+                                <div
+                                  className={`h-full rounded-full ${accent}`}
+                                  style={{ width: `${getSegmentPercent(card.production.value)}%` }}
+                                />
+                              </div>
+                            </div>
+                          </div>
+                        </li>
+                      );
+                    })}
+
+                    {unassignedMembers.length > 0 && (
+                      <li>
+                        <div className="relative flex h-full w-[340px] max-w-full flex-col overflow-hidden rounded-2xl border border-dashed border-slate-300 bg-white p-5 text-left shadow-sm dark:border-slate-600 dark:bg-slate-800">
+                          <div className="absolute inset-x-0 top-0 h-1.5 bg-slate-400" />
+                          <div className="flex items-center gap-3 pt-1">
+                            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-slate-200 text-slate-600 dark:bg-slate-700 dark:text-slate-200">
+                              <Users className="h-5 w-5" />
+                            </div>
+                            <div>
+                              <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-gray-400">Sem vínculo</p>
+                              <h4 className="text-lg font-black text-gray-900 dark:text-white">Membros sem equipe</h4>
+                            </div>
+                          </div>
+                          <p className="mt-3 text-xs text-gray-500 dark:text-gray-400">
+                            {unassignedMembers.length} membro(s) ainda não foram vinculados. A produção deles também faz parte da SART.
+                          </p>
+                          <div className="mt-3 flex flex-wrap gap-1.5">
+                            {unassignedMembers.map(member => (
+                              <span
+                                key={member.id}
+                                className={`rounded-full px-2 py-1 text-[11px] font-semibold ${LEVEL_CHIP_CLASSES[getLevel(member)]}`}
+                              >
+                                {member.name}
+                              </span>
+                            ))}
+                          </div>
+                          <div className="mt-4 grid grid-cols-2 gap-2 border-t border-gray-100 pt-3 dark:border-slate-700">
+                            <div>
+                              <p className="text-[10px] font-bold uppercase text-gray-400">Produção</p>
+                              <p className="text-sm font-black text-gray-700 dark:text-gray-200">{formatCurrency(unassignedProduction.value)}</p>
+                            </div>
+                            <div>
+                              <p className="text-[10px] font-bold uppercase text-gray-400">Cotas</p>
+                              <p className="text-base font-black text-gray-700 dark:text-gray-200">{formatInteger(unassignedProduction.quotas)}</p>
+                            </div>
+                          </div>
+                        </div>
+                      </li>
+                    )}
+
+                    {teamCards.length === 0 && unassignedMembers.length === 0 && (
+                      <li>
+                        <div className="w-[340px] max-w-full rounded-2xl border-2 border-dashed border-gray-300 bg-white px-6 py-10 text-center dark:border-slate-600 dark:bg-slate-800">
+                          <Network className="mx-auto h-10 w-10 text-gray-300 dark:text-slate-600" />
+                          <p className="mt-3 font-bold text-gray-700 dark:text-gray-200">Nenhuma equipe montada ainda.</p>
+                          <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+                            Crie Equipe Kaio, Equipe Israel e Equipe João para desenhar a estrutura.
+                          </p>
+                          {canEdit && (
+                            <Button className="mt-4" onClick={() => openTeamDialog(null)}>
+                              <Plus className="mr-2 h-4 w-4" />
+                              Criar primeira equipe
+                            </Button>
+                          )}
+                        </div>
+                      </li>
+                    )}
+                  </ul>
+                </li>
+              </ul>
             </div>
           )}
         </div>
@@ -1037,10 +1315,11 @@ export const TeamInfoCenter = () => {
 
       {teamDialogOpen && (
         <TeamDialog
-          key={editingTeam?.id || 'new-team'}
+          key={editingTeam?.id || newTeamName || 'new-team'}
           initial={editingTeam}
+          initialName={newTeamName}
           members={members}
-          onClose={() => { setTeamDialogOpen(false); setEditingTeam(null); }}
+          onClose={() => { setTeamDialogOpen(false); setEditingTeam(null); setNewTeamName(''); }}
           onSave={handleSaveTeam}
         />
       )}

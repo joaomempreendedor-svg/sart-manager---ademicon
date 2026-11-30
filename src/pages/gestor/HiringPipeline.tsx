@@ -556,7 +556,7 @@ const HiringPipeline = () => {
       member.isActive && (
         member.roles.includes('GESTOR') ||
         member.roles.includes('CONSULTOR') ||
-        member.roles.includes('ANJO') ||
+        member.roles.includes('SUPERVISOR') ||
         member.roles.includes('SECRETARIA')
       ),
     );

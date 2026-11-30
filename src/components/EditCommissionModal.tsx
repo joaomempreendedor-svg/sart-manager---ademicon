@@ -110,7 +110,7 @@ export const EditCommissionModal: React.FC<EditCommissionModalProps> = ({
     [teamMembers],
   );
   const managers = useMemo(() => activeMembers.filter(m => m.roles.includes('GESTOR')), [activeMembers]);
-  const angels = useMemo(() => activeMembers.filter(m => m.roles.includes('ANJO')), [activeMembers]);
+  const supervisors = useMemo(() => activeMembers.filter(m => m.roles.includes('SUPERVISOR')), [activeMembers]);
   const pvOptions = useMemo(
     () => Array.from(new Set(pvs.map(pv => canonicalizePointOfSale(pv)).filter(Boolean))).sort((a, b) => a.localeCompare(b, 'pt-BR')),
     [pvs],
@@ -339,7 +339,7 @@ export const EditCommissionModal: React.FC<EditCommissionModalProps> = ({
                     </SelectTrigger>
                     <SelectContent className="bg-white dark:bg-slate-800 text-gray-900 dark:text-white dark:border-slate-700">
                       <SelectItem value="default-angel">Não informado (preencher depois)</SelectItem>
-                      {angels.map(a => <SelectItem key={a.id} value={a.name}>{a.name}</SelectItem>)}
+                      {supervisors.map(a => <SelectItem key={a.id} value={a.name}>{a.name}</SelectItem>)}
                     </SelectContent>
                   </Select>
                 </div>

@@ -33,7 +33,7 @@ export const ScheduleInterviewModal: React.FC<ScheduleInterviewModalProps> = ({ 
 
   const responsibleMembers = useMemo(() => {
     // Filtra apenas membros ativos que são GESTOR ou ANJO (em maiúsculas)
-    return teamMembers.filter(m => m.isActive && (m.roles.includes('GESTOR') || m.roles.includes('ANJO')));
+    return teamMembers.filter(m => m.isActive && (m.roles.includes('GESTOR') || m.roles.includes('SUPERVISOR')));
   }, [teamMembers]);
 
   const resetForm = () => {

@@ -248,7 +248,7 @@ export const Commissions = () => {
     const fromCommissions = new Set<string>();
     commissions.forEach(c => { if (c.consultant) fromCommissions.add(c.consultant); });
     const fromTeam = teamMembers
-      .filter(m => m.isActive && !m.roles?.includes('ANJO') && !m.roles?.includes('SECRETARIA'))
+      .filter(m => m.isActive && !m.roles?.includes('SUPERVISOR') && !m.roles?.includes('SECRETARIA'))
       .map(m => m.name);
     const all = new Set([...fromCommissions, ...fromTeam]);
     return Array.from(all).sort();
@@ -674,7 +674,7 @@ export const Commissions = () => {
     [consultants],
   );
   const managers = activeMembers.filter(m => m.roles.includes('GESTOR'));
-  const angels = activeMembers.filter(m => m.roles.includes('ANJO'));
+  const supervisors = activeMembers.filter(m => m.roles.includes('SUPERVISOR'));
 
   const filteredHistory = useMemo(() => {
     const startFilterDate = filterStartDate ? new Date(filterStartDate + 'T00:00:00') : null;
@@ -1386,7 +1386,7 @@ export const Commissions = () => {
                         </SelectTrigger>
                         <SelectContent className="bg-white dark:bg-slate-800 text-gray-900 dark:text-white dark:border-slate-700">
                           <SelectItem value="default-angel">Selecione o Anjo</SelectItem>
-                          {angels.map(a => <SelectItem key={a.id} value={a.name}>{a.name}</SelectItem>)}
+                          {supervisors.map(a => <SelectItem key={a.id} value={a.name}>{a.name}</SelectItem>)}
                         </SelectContent>
                       </Select>
                     </div>
@@ -1524,7 +1524,7 @@ export const Commissions = () => {
               <div className="col-span-1">
                 <label className="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-2">Anjo (Participação)</label>
                 <MultiSelectFilter
-                  options={angels.map(a => ({ value: a.name, label: a.name }))}
+                  options={supervisors.map(a => ({ value: a.name, label: a.name }))}
                   selected={filterAngel}
                   onSelectionChange={setFilterAngel}
                   placeholder="Todos"
@@ -1850,7 +1850,7 @@ export const Commissions = () => {
               <div className="flex-1">
                 <label className="block text-sm font-medium mb-2 text-gray-700 dark:text-gray-300">Filtrar por Anjo:</label>
                 <MultiSelectFilter
-                  options={angels.map(a => ({ value: a.name, label: a.name }))}
+                  options={supervisors.map(a => ({ value: a.name, label: a.name }))}
                   selected={reportAngel}
                   onSelectionChange={setReportAngel}
                   placeholder="Todos os Anjos"
@@ -2112,7 +2112,7 @@ export const Commissions = () => {
         }}
         consultants={consultants.map(c => c.name)}
         managers={managers.map(m => m.name)}
-        angels={angels.map(a => a.name)}
+        angels={supervisors.map(a => a.name)}
         pvs={pvs}
       />
 
