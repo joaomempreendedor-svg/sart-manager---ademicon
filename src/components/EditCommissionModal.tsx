@@ -21,6 +21,7 @@ import {
 } from '@/components/ui/select';
 import toast from 'react-hot-toast';
 import { canonicalizePointOfSale } from '@/lib/pointOfSale';
+import { getCommissionMissingInfo } from '@/utils/commissionUtils';
 import { hasRole } from '@/lib/teamMember';
 import { Commission, CommissionRule, TeamMember } from '@/types';
 
@@ -193,20 +194,8 @@ export const EditCommissionModal: React.FC<EditCommissionModalProps> = ({
     e.preventDefault();
     setError('');
 
-    const errors = [];
+    // Nenhum campo é obrigatório: o histórico mostra o que ficou em branco.
     const credit = parseCurrency(creditValue);
-    if (!credit) errors.push("Valor do Crédito");
-    if (!clientName.trim()) errors.push("Nome do Cliente");
-    if (!saleDate) errors.push("Data da Venda");
-    if (selectedPV === 'default-pv') errors.push("Ponto de Venda (PV)"); // Alterado para valor não vazio
-    if (!group.trim()) errors.push("Grupo");
-    if (!quota.trim()) errors.push("Cota");
-    // Consultor e Anjo são opcionais: podem ser informados depois pelo Histórico.
-
-    if (errors.length > 0) {
-      setError(`Por favor, preencha os seguintes campos obrigatórios: ${errors.join(', ')}.`);
-      return;
-    }
 
     if (!commissionToEdit) {
       setError("Erro: Comissão para editar não encontrada.");
@@ -224,15 +213,26 @@ export const EditCommissionModal: React.FC<EditCommissionModalProps> = ({
         type: saleType,
         group: group.trim(),
         quota: quota.trim(),
-        pv: canonicalizePointOfSale(selectedPV),
+        pv: selectedPV === 'default-pv'
+          ? commissionToEdit.pv || 'Não informado'
+          : canonicalizePointOfSale(selectedPV),
         consultant: selectedConsultant === 'default-consultant' ? '' : selectedConsultant,
         // Ajuste para o Select do Gestor: se for 'default-manager', salve como 'N/A'
         managerName: selectedManager === 'default-manager' ? 'N/A' : selectedManager,
         angelName: hasAngel ? (selectedAngel === 'default-angel' ? undefined : selectedAngel) : undefined,
-        missingInfo: [
-          ...(selectedConsultant === 'default-consultant' ? ['Consultor'] : []),
-          ...(hasAngel && selectedAngel === 'default-angel' ? ['Anjo'] : []),
-        ],
+        missingInfo: (() => {
+          const missing = getCommissionMissingInfo({
+            ...commissionToEdit,
+            clientName: clientName.trim(),
+            date: saleDate,
+            value: credit,
+            consultant: selectedConsultant === 'default-consultant' ? '' : selectedConsultant,
+            managerName: selectedManager === 'default-manager' ? 'N/A' : selectedManager,
+            angelName: hasAngel ? (selectedAngel === 'default-angel' ? undefined : selectedAngel) : undefined,
+          });
+          if (hasAngel && selectedAngel === 'default-angel' && !missing.includes('Anjo')) missing.push('Anjo');
+          return missing;
+        })(),
         value: credit,
         taxRate: taxValue,
         customRules: isCustomRulesMode ? customRules : undefined,
@@ -257,7 +257,7 @@ export const EditCommissionModal: React.FC<EditCommissionModalProps> = ({
         <DialogHeader>
           <DialogTitle>Editar Comissão: {commissionToEdit.clientName}</DialogTitle>
           <DialogDescription>
-            Altere as informações da venda e as regras de comissão.
+            Altere as informações da venda e as regras de comissão. Campos em branco continuam sinalizados no histórico.
           </DialogDescription>
         </DialogHeader>
 
@@ -265,16 +265,16 @@ export const EditCommissionModal: React.FC<EditCommissionModalProps> = ({
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6 py-4 max-h-[70vh] overflow-y-auto custom-scrollbar">
             <div className="space-y-4">
               <div>
-                <Label htmlFor="clientName">Nome do Cliente *</Label>
-                <Input id="clientName" value={clientName} onChange={e => setClientName(e.target.value)} required className="dark:bg-slate-700 dark:text-white dark:border-slate-600" />
+                <Label htmlFor="clientName">Nome do Cliente</Label>
+                <Input id="clientName" value={clientName} onChange={e => setClientName(e.target.value)} className="dark:bg-slate-700 dark:text-white dark:border-slate-600" />
               </div>
               <div>
-                <Label htmlFor="saleDate">Data da Venda *</Label>
-                <Input id="saleDate" type="date" value={saleDate} onChange={e => setSaleDate(e.target.value)} required className="dark:bg-slate-700 dark:text-white dark:border-slate-600" />
+                <Label htmlFor="saleDate">Data da Venda</Label>
+                <Input id="saleDate" type="date" value={saleDate} onChange={e => setSaleDate(e.target.value)} className="dark:bg-slate-700 dark:text-white dark:border-slate-600" />
               </div>
               <div>
-                <Label htmlFor="saleType">Tipo de Venda *</Label>
-                <Select value={saleType} onValueChange={(value: 'Imóvel' | 'Veículo') => setSaleType(value)} required>
+                <Label htmlFor="saleType">Tipo de Venda</Label>
+                <Select value={saleType} onValueChange={(value: 'Imóvel' | 'Veículo') => setSaleType(value)}>
                   <SelectTrigger className="w-full dark:bg-slate-700 dark:text-white dark:border-slate-600">
                     <SelectValue placeholder="Selecione o tipo" />
                   </SelectTrigger>
@@ -286,17 +286,17 @@ export const EditCommissionModal: React.FC<EditCommissionModalProps> = ({
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <Label htmlFor="group">Grupo *</Label>
-                  <Input id="group" value={group} onChange={e => setGroup(e.target.value)} required className="dark:bg-slate-700 dark:text-white dark:border-slate-600" />
+                  <Label htmlFor="group">Grupo</Label>
+                  <Input id="group" value={group} onChange={e => setGroup(e.target.value)} className="dark:bg-slate-700 dark:text-white dark:border-slate-600" />
                 </div>
                 <div>
-                  <Label htmlFor="quota">Cota *</Label>
-                  <Input id="quota" value={quota} onChange={e => setQuota(e.target.value)} required className="dark:bg-slate-700 dark:text-white dark:border-slate-600" />
+                  <Label htmlFor="quota">Cota</Label>
+                  <Input id="quota" value={quota} onChange={e => setQuota(e.target.value)} className="dark:bg-slate-700 dark:text-white dark:border-slate-600" />
                 </div>
               </div>
               <div>
-                <Label htmlFor="selectedPV">Ponto de Venda (PV) *</Label>
-                <Select value={selectedPV} onValueChange={setSelectedPV} required>
+                <Label htmlFor="selectedPV">Ponto de Venda (PV)</Label>
+                <Select value={selectedPV} onValueChange={setSelectedPV}>
                   <SelectTrigger className="w-full dark:bg-slate-700 dark:text-white dark:border-slate-600">
                     <SelectValue placeholder="Selecione o PV" />
                   </SelectTrigger>
@@ -308,7 +308,7 @@ export const EditCommissionModal: React.FC<EditCommissionModalProps> = ({
               </div>
               <div>
                 <Label htmlFor="selectedConsultant">Prévia/Autorizado (opcional)</Label>
-                <Select value={selectedConsultant} onValueChange={setSelectedConsultant} required>
+                <Select value={selectedConsultant} onValueChange={setSelectedConsultant}>
                   <SelectTrigger className="w-full dark:bg-slate-700 dark:text-white dark:border-slate-600">
                     <SelectValue placeholder="Selecione o Consultor" />
                   </SelectTrigger>
@@ -334,7 +334,7 @@ export const EditCommissionModal: React.FC<EditCommissionModalProps> = ({
               {hasAngel && (
                 <div>
                   <Label htmlFor="selectedAngel">Anjo (opcional)</Label>
-                  <Select value={selectedAngel} onValueChange={setSelectedAngel} required>
+                  <Select value={selectedAngel} onValueChange={setSelectedAngel}>
                     <SelectTrigger className="w-full dark:bg-slate-700 dark:text-white dark:border-slate-600">
                       <SelectValue placeholder="Selecione o Anjo" />
                     </SelectTrigger>
@@ -354,8 +354,8 @@ export const EditCommissionModal: React.FC<EditCommissionModalProps> = ({
 
             <div className="space-y-4">
               <div>
-                <Label htmlFor="creditValue">Valor do Crédito (R$) *</Label>
-                <Input id="creditValue" type="text" value={creditValue} onChange={e => setCreditValue(formatCurrencyInput(e.target.value))} required className="dark:bg-slate-700 dark:text-white dark:border-slate-600" />
+                <Label htmlFor="creditValue">Valor do Crédito (R$)</Label>
+                <Input id="creditValue" type="text" value={creditValue} onChange={e => setCreditValue(formatCurrencyInput(e.target.value))} className="dark:bg-slate-700 dark:text-white dark:border-slate-600" />
               </div>
               <div className="flex items-center justify-between p-4 border border-gray-200 dark:border-slate-700 rounded-lg bg-gray-50 dark:bg-slate-700/30">
                 <div><span className="block font-medium text-gray-900 dark:text-white">Existe Anjo?</span><span className="text-xs text-gray-500 dark:text-gray-400">Altera regras do Gestor</span></div>

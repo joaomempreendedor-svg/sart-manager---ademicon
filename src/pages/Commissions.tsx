@@ -13,7 +13,7 @@ import { MultiSelectFilter } from '@/components/ui/MultiSelectFilter';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { getOverallStatus } from '@/utils/commissionUtils';
+import { getCommissionMissingInfo, getOverallStatus } from '@/utils/commissionUtils';
 import { canonicalizePointOfSale } from '@/lib/pointOfSale';
 import { hasRole } from '@/lib/teamMember';
 
@@ -366,14 +366,8 @@ export const Commissions = () => {
   const getReportConsultantName = (commission: Commission) =>
     canonicalizePointOfSale(commission.pointOfSale?.trim()) || commission.consultant;
 
-  /** Campos opcionais que ficaram em branco na importação (tarja no histórico). */
-  const getMissingCommissionInfo = (commission: Commission): string[] => {
-    const missing = new Set<string>(commission.missingInfo ?? []);
-    if (!commission.consultant?.trim()) missing.add('Consultor');
-    else missing.delete('Consultor');
-    if (commission.angelName?.trim()) missing.delete('Anjo');
-    return Array.from(missing);
-  };
+  /** Campos em branco na importação (tarja no histórico). */
+  const getMissingCommissionInfo = (commission: Commission): string[] => getCommissionMissingInfo(commission);
 
   const reportConsultantOptions = useMemo(() => {
     const names = new Set(commissions.map(getReportConsultantName).filter(Boolean));

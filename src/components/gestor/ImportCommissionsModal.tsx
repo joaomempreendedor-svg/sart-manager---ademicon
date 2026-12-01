@@ -19,8 +19,7 @@ import {
   COMMISSION_IMPORT_TAX_RATE,
   CommissionImportRow,
   createCommissionImportRowId,
-  getCommissionRowIssues,
-  getCommissionRowOptionalMissing,
+  getCommissionRowMissingInfo,
   parseCommissionWorkbook,
   parseImportMoney,
 } from '@/lib/commissionImport';
@@ -105,7 +104,10 @@ const ImportCommissionsModal = ({
     ]);
   };
 
-  const pendingRows = useMemo(() => rows.filter(row => getCommissionRowIssues(row).length > 0).length, [rows]);
+  const pendingRows = useMemo(
+    () => rows.filter(row => getCommissionRowMissingInfo(row).length > 0).length,
+    [rows],
+  );
 
   const rowCodes = useMemo(
     () => Array.from(new Set(rows.map(row => row.code).filter(Boolean))).sort((a, b) => a.localeCompare(b)),
@@ -145,7 +147,7 @@ const ImportCommissionsModal = ({
       setRows(parsed);
       setFileName(file.name);
       toast.success(
-        `${parsed.length} linha(s) carregada(s).${unpaidCount > 0 ? ` ${unpaidCount} sem pagamento ignorada(s).` : ''} Revise e complete as informações pendentes.`,
+        `${parsed.length} linha(s) carregada(s).${unpaidCount > 0 ? ` ${unpaidCount} sem pagamento ignorada(s).` : ''} O que faltar fica sinalizado no histórico e pode ser preenchido depois.`,
       );
     } catch (error: any) {
       toast.error(`Falha ao ler o arquivo: ${error?.message || error}`);
@@ -175,7 +177,7 @@ const ImportCommissionsModal = ({
       setFileName('Dados colados');
       setShowPaste(false);
       toast.success(
-        `${parsed.length} linha(s) carregada(s).${unpaidCount > 0 ? ` ${unpaidCount} sem pagamento ignorada(s).` : ''} Revise e complete as informações pendentes.`,
+        `${parsed.length} linha(s) carregada(s).${unpaidCount > 0 ? ` ${unpaidCount} sem pagamento ignorada(s).` : ''} O que faltar fica sinalizado no histórico e pode ser preenchido depois.`,
       );
     } catch (error: any) {
       toast.error(`Falha ao processar os dados: ${error?.message || error}`);
@@ -209,15 +211,13 @@ const ImportCommissionsModal = ({
       toast.error('Carregue uma planilha antes de importar.');
       return;
     }
-    if (pendingRows > 0) {
-      toast.error(`Existem ${pendingRows} linha(s) com informações faltando. Preencha os campos destacados em amarelo.`);
-      return;
-    }
     setIsImporting(true);
     try {
       const payloads = rows.map(buildCommissionPayload);
       await onImport(payloads);
-      toast.success(`${payloads.length} comissão(ões) importada(s) com sucesso!`);
+      toast.success(
+        `${payloads.length} comissão(ões) importada(s)!${pendingRows > 0 ? ` ${pendingRows} com ${pendingRows === 1 ? 'informação sinalizada' : 'informações sinalizadas'} no histórico.` : ''}`,
+      );
       handleClose();
     } catch (error: any) {
       toast.error(`Erro ao importar as comissões: ${error?.message || error}`);
@@ -274,7 +274,7 @@ const ImportCommissionsModal = ({
             </span>
           </DialogTitle>
           <DialogDescription>
-            Envie o export "Produção por Cota" (.xlsx, .xls ou .csv). O sistema lê Cliente/Cota, Data, Grupo, Cota, Crédito e PV automaticamente e ignora as linhas marcadas como "Sem Pagamento". Consultor (matrícula), Gestor e Anjo não vêm na planilha — use o de-para de códigos, o preenchimento em massa ou complete nas linhas destacadas em amarelo.
+            Envie o export "Produção por Cota" (.xlsx, .xls ou .csv). O sistema lê Cliente/Cota, Data, Grupo, Cota, Crédito e PV automaticamente e ignora as linhas marcadas como "Sem Pagamento". Se faltar alguma informação, a comissão ainda é importada: o campo fica sinalizado no histórico e pode ser preenchido depois. Use o de-para de códigos e o preenchimento em massa para agilizar.
           </DialogDescription>
         </DialogHeader>
 
@@ -361,7 +361,6 @@ const ImportCommissionsModal = ({
                           searchPlaceholder="Pesquisar consultor..."
                           emptyLabel="Nenhum consultor encontrado."
                           className="flex-1"
-                          invalid={!codeMap[code]?.trim()}
                         />
                       </div>
                     ))}
@@ -454,7 +453,7 @@ const ImportCommissionsModal = ({
                     {rows.length} linha(s)
                   </span>
                   {pendingRows > 0 ? (
-                    <span className="flex items-center gap-1 rounded-full bg-amber-100 px-2 py-1 font-semibold text-amber-800 dark:bg-amber-900/30 dark:text-amber-300">
+                    <span className="flex items-center gap-1 rounded-full bg-amber-100 px-2 py-1 font-semibold text-amber-800 dark:bg-amber-900/30 dark:text-amber-300" title="Serão sinalizadas no histórico">
                       <AlertTriangle className="h-3 w-3" /> {pendingRows} com informações faltando
                     </span>
                   ) : (
@@ -478,17 +477,17 @@ const ImportCommissionsModal = ({
                 <table className="w-full min-w-[1900px] text-xs">
                   <thead className="bg-gray-50 text-left uppercase tracking-wide text-gray-500 dark:bg-slate-700 dark:text-gray-300">
                     <tr>
-                      <th className="px-2 py-2">Cliente *</th>
-                      <th className="px-2 py-2">Data *</th>
+                      <th className="px-2 py-2">Cliente</th>
+                      <th className="px-2 py-2">Data</th>
                       <th className="px-2 py-2">Tipo</th>
                       <th className="px-2 py-2">Grupo</th>
                       <th className="px-2 py-2">Cota</th>
                       <th className="px-2 py-2">Consultor (empresa)</th>
                       <th className="px-2 py-2">Condição de Venda</th>
-                      <th className="px-2 py-2">Valor *</th>
+                      <th className="px-2 py-2">Valor</th>
                       <th className="px-2 py-2 text-center">Imposto %</th>
-                      <th className="px-2 py-2">Consultor (nome) *</th>
-                      <th className="px-2 py-2">Gestor *</th>
+                      <th className="px-2 py-2">Consultor (nome)</th>
+                      <th className="px-2 py-2">Gestor</th>
                       <th className="px-2 py-2">Anjo</th>
                       <th className="px-2 py-2">Pendências</th>
                       <th className="px-2 py-2"></th>
@@ -496,10 +495,9 @@ const ImportCommissionsModal = ({
                   </thead>
                   <tbody className="divide-y divide-gray-100 dark:divide-slate-700">
                     {rows.map(row => {
-                      const issues = getCommissionRowIssues(row);
-                      const optionalMissing = getCommissionRowOptionalMissing(row);
+                      const missingInfo = getCommissionRowMissingInfo(row);
                       return (
-                        <tr key={row.id} className={issues.length ? 'bg-amber-50/40 dark:bg-amber-950/10' : ''}>
+                        <tr key={row.id} className={missingInfo.length ? 'bg-amber-50/40 dark:bg-amber-950/10' : ''}>
                           <td className="px-2 py-2">
                             <Input
                               value={row.clientName}
@@ -517,7 +515,6 @@ const ImportCommissionsModal = ({
                               value={row.date}
                               onChange={date => updateRow(row.id, { date })}
                               className="w-36"
-                              invalid={!row.date}
                             />
                           </td>
                           <td className="px-2 py-2">
@@ -594,9 +591,7 @@ const ImportCommissionsModal = ({
                                 }}
                                 onFocus={event => event.currentTarget.select()}
                                 title="Imposto aplicado nesta linha"
-                                className={`h-8 w-20 pr-5 text-right ${
-                                  !Number.isFinite(row.taxRate) || row.taxRate < 0 || row.taxRate > 100 ? missingCellClass : ''
-                                }`}
+                                className="h-8 w-20 pr-5 text-right"
                               />
                               <span className="pointer-events-none absolute right-2 top-2 text-[11px] text-gray-400">%</span>
                             </div>
@@ -622,7 +617,6 @@ const ImportCommissionsModal = ({
                               searchPlaceholder="Pesquisar gestor..."
                               emptyLabel="Nenhum gestor encontrado."
                               className="w-40"
-                              invalid={!row.manager.trim()}
                             />
                           </td>
                           <td className="px-2 py-2">
@@ -649,20 +643,15 @@ const ImportCommissionsModal = ({
                           </td>
                           <td className="px-2 py-2">
                             <div className="flex flex-col gap-1">
-                              {issues.length > 0 && (
-                                <span className="flex items-start gap-1 rounded-md bg-amber-100 px-1.5 py-1 text-[10px] font-semibold text-amber-800 dark:bg-amber-900/30 dark:text-amber-300">
-                                  <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" /> Falta: {issues.join(', ')}
-                                </span>
-                              )}
-                              {optionalMissing.length > 0 && (
+                              {missingInfo.length > 0 && (
                                 <span
-                                  className="flex items-start gap-1 rounded-md bg-slate-100 px-1.5 py-1 text-[10px] font-semibold text-slate-600 dark:bg-slate-700 dark:text-slate-300"
-                                  title="Consultor e Anjo podem ser informados depois, pelo Histórico"
+                                  className="flex items-start gap-1 rounded-md bg-amber-100 px-1.5 py-1 text-[10px] font-semibold text-amber-800 dark:bg-amber-900/30 dark:text-amber-300"
+                                  title="Será sinalizado no histórico e pode ser preenchido depois"
                                 >
-                                  <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" /> Depois: {optionalMissing.join(', ')}
+                                  <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" /> Falta: {missingInfo.join(', ')}
                                 </span>
                               )}
-                              {issues.length === 0 && optionalMissing.length === 0 && (
+                              {missingInfo.length === 0 && (
                                 <span className="text-[10px] font-medium text-emerald-600 dark:text-emerald-400">OK</span>
                               )}
                             </div>
@@ -698,13 +687,13 @@ const ImportCommissionsModal = ({
 
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-gray-200 pt-4 dark:border-slate-700">
           <p className="text-xs text-gray-500 dark:text-slate-400">
-            * Campos obrigatórios para importar. Consultor e Anjo podem ficar em branco e ser informados depois no Histórico. Imposto padrão {COMMISSION_IMPORT_TAX_RATE}%, editável por linha.
+            Nenhum campo impede a importação. O que ficar em branco aparece como "Falta informação" no Histórico e pode ser preenchido depois. Imposto padrão {COMMISSION_IMPORT_TAX_RATE}%, editável por linha.
           </p>
           <div className="flex items-center gap-2">
             <Button type="button" variant="outline" onClick={handleClose} disabled={isImporting}>
               Cancelar
             </Button>
-            <Button type="button" onClick={handleImport} disabled={isImporting || rows.length === 0 || pendingRows > 0}>
+            <Button type="button" onClick={handleImport} disabled={isImporting || rows.length === 0}>
               {isImporting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <UploadCloud className="mr-2 h-4 w-4" />}
               {isImporting ? 'Importando...' : `Importar ${rows.length || ''} comissão(ões)`}
             </Button>

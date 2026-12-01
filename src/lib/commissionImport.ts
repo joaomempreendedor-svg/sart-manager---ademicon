@@ -158,20 +158,17 @@ const findHeader = (headers: string[], aliases: string[]): string | undefined =>
   return undefined;
 };
 
-/** Campos que impedem a importação. Consultor e Anjo podem ser informados depois. */
-export const getCommissionRowIssues = (row: CommissionImportRow): string[] => {
-  const issues: string[] = [];
-  if (!row.clientName.trim()) issues.push('Cliente');
-  if (!row.date) issues.push('Data');
-  if (!(parseImportMoney(row.value) > 0)) issues.push('Valor');
-  if (!Number.isFinite(row.taxRate) || row.taxRate < 0 || row.taxRate > 100) issues.push('Imposto');
-  if (!row.manager.trim()) issues.push('Gestor');
-  return issues;
-};
-
-/** Campos opcionais na importação que ficam marcados para preenchimento posterior. */
-export const getCommissionRowOptionalMissing = (row: CommissionImportRow): string[] => {
+/**
+ * Campos em branco na importação. Nenhum impede a importação: a comissão é
+ * gravada e o histórico passa a sinalizar o que falta para preenchimento depois.
+ * O imposto não entra porque sempre recebe a taxa padrão quando inválido.
+ */
+export const getCommissionRowMissingInfo = (row: CommissionImportRow): string[] => {
   const missing: string[] = [];
+  if (!row.clientName.trim()) missing.push('Cliente');
+  if (!row.date.trim()) missing.push('Data');
+  if (!(parseImportMoney(row.value) > 0)) missing.push('Valor');
+  if (!row.manager.trim()) missing.push('Gestor');
   if (!row.consultant.trim()) missing.push('Consultor');
   if (row.hasAngel && !row.angel.trim()) missing.push('Anjo');
   return missing;
@@ -330,7 +327,7 @@ export const buildCommissionPayload = (row: CommissionImportRow): Omit<Commissio
     quota: row.quota.trim(),
     consultant: row.consultant.trim(),
     managerName: row.manager.trim() || 'N/A',
-    missingInfo: getCommissionRowOptionalMissing(row),
+    missingInfo: getCommissionRowMissingInfo(row),
     angelName: angel,
     // A planilha traz um PV genérico (mesmo valor para todas as linhas). O ponto de
     // venda real é a empresa que vem na coluna "Consultor" do export.
