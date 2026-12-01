@@ -1,8 +1,8 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
-import { useApp } from '@/context/AppContext';
+import { DEFAULT_BLACK_FRIDAY_CONDITION, useApp } from '@/context/AppContext';
 import { useAuth } from '@/context/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
-import { Commission, CommissionStatus, CommissionRule, InstallmentStatus, InstallmentInfo, CommissionReport, CutoffPeriod } from '@/types';
+import { BlackFridayCondition, Commission, CommissionStatus, CommissionRule, InstallmentStatus, InstallmentInfo, CommissionReport, CutoffPeriod } from '@/types';
 import { Trash2, Search, DollarSign, Calendar, Calculator, Save, Table as TableIcon, Car, Home, ChevronDown, MapPin, Percent, Filter, XCircle, Crown, Plus, Wand2, Loader2, FileText, Download, CheckCircle2 as MarkAllPaidIcon, Edit2, CalendarCheck, TrendingUp, Settings2, AlertTriangle, Link, Copy, Upload, Paperclip, Eye } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import toast from 'react-hot-toast';
@@ -73,6 +73,30 @@ type CustomRuleText = {
   angelRate: string;
 };
 
+const BLACK_FRIDAY_PLAN = 'PLANO BLACKFRIDAY2026';
+
+/** Soma os valores brutos de um conjunto de faixas de comissão (taxas em %). */
+const getCustomRuleTotals = (credit: number, rules: CommissionRule[], hasAngel: boolean) => {
+  const totals = { consultant: 0, manager: 0, angel: 0, grandTotal: 0 };
+  rules.forEach(rule => {
+    const count = Math.max(0, rule.endInstallment - rule.startInstallment + 1);
+    totals.consultant += credit * (rule.consultantRate / 100) * count;
+    totals.manager += credit * (rule.managerRate / 100) * count;
+    if (hasAngel) totals.angel += credit * (rule.angelRate / 100) * count;
+  });
+  totals.grandTotal = totals.consultant + totals.manager + totals.angel;
+  return totals;
+};
+
+/** Ajusta a quantidade de parcelas preservando o status das já existentes. */
+const buildInstallmentDetails = (installments: number, previous: Record<string, InstallmentInfo> = {}) => {
+  const details: Record<string, InstallmentInfo> = {};
+  for (let i = 1; i <= installments; i++) {
+    details[String(i)] = previous[String(i)] || { status: 'Pendente' };
+  }
+  return details;
+};
+
 interface DetailedInstallment {
   commission: Commission;
   installmentNumber: string;
@@ -92,12 +116,16 @@ export const Commissions = () => {
     teamMembers,
     pvs,
     addPV,
+    blackFridayCondition,
+    updateBlackFridayCondition,
     updateInstallmentStatus,
     cutoffPeriods,
     addCutoffPeriod,
     updateCutoffPeriod,
     deleteCutoffPeriod,
   } = useApp();
+
+  const canManageBlackFriday = user?.role === 'GESTOR' || user?.role === 'ADMIN';
 
   const [activeTab, setActiveTab] = useState<'calculator' | 'history' | 'reports' | 'links'>('calculator');
   const [searchTerm, setSearchTerm] = useState('');
@@ -112,13 +140,29 @@ export const Commissions = () => {
   const [filterPV, setFilterPV] = useState<string[]>([]);
   const [filterStatus, setFilterStatus] = useState<string[]>([]);
   const [onlyMissingInfo, setOnlyMissingInfo] = useState(false);
+  const [onlyBlackFriday, setOnlyBlackFriday] = useState(false);
+  const [selectedCommissionIds, setSelectedCommissionIds] = useState<string[]>([]);
 
   const [creditValue, setCreditValue] = useState<string>('');
   const [hasAngel, setHasAngel] = useState(false);
   const [isCustomRulesMode, setIsCustomRulesMode] = useState(false);
+  const [isBlackFridayMode, setIsBlackFridayMode] = useState(false);
 
   const [customRules, setCustomRules] = useState<CommissionRule[]>([]);
   const [customRulesText, setCustomRulesText] = useState<CustomRuleText[]>([]);
+  const [blackFridayInstallmentsInput, setBlackFridayInstallmentsInput] = useState(
+    String(DEFAULT_BLACK_FRIDAY_CONDITION.installments),
+  );
+  const [blackFridayRulesText, setBlackFridayRulesText] = useState<CustomRuleText[]>(
+    DEFAULT_BLACK_FRIDAY_CONDITION.rules.map(rule => ({
+      id: rule.id,
+      startInstallment: String(rule.startInstallment),
+      endInstallment: String(rule.endInstallment),
+      consultantRate: String(rule.consultantRate).replace('.', ','),
+      managerRate: String(rule.managerRate).replace('.', ','),
+      angelRate: String(rule.angelRate).replace('.', ','),
+    })),
+  );
 
   const [clientName, setClientName] = useState('');
   const [saleDate, setSaleDate] = useState(new Date().toISOString().split('T')[0]);
@@ -220,6 +264,7 @@ export const Commissions = () => {
     setTaxRateInput('20');
     setHasAngel(false);
     setIsCustomRulesMode(false);
+    setIsBlackFridayMode(false);
 
     const defaultRuleId = crypto.randomUUID();
     const defaultRule = { id: defaultRuleId, startInstallment: 1, endInstallment: 15, consultantRate: 0, managerRate: 0, angelRate: 0 };
@@ -231,6 +276,23 @@ export const Commissions = () => {
   useEffect(() => {
     resetCalculatorForm();
   }, []);
+
+  /** Mantém o editor da Condição Black alinhado com a configuração global salva. */
+  useEffect(() => {
+    const condition = blackFridayCondition ?? DEFAULT_BLACK_FRIDAY_CONDITION;
+    setBlackFridayInstallmentsInput(String(condition.installments));
+    const rules = condition.rules.length > 0
+      ? condition.rules
+      : DEFAULT_BLACK_FRIDAY_CONDITION.rules;
+    setBlackFridayRulesText(rules.map(rule => ({
+      id: rule.id,
+      startInstallment: String(rule.startInstallment),
+      endInstallment: String(rule.endInstallment),
+      consultantRate: String(rule.consultantRate).replace('.', ','),
+      managerRate: String(rule.managerRate).replace('.', ','),
+      angelRate: String(rule.angelRate).replace('.', ','),
+    })));
+  }, [blackFridayCondition]);
 
   useEffect(() => {
     setEditingInstallment(null);
@@ -358,6 +420,13 @@ export const Commissions = () => {
       .toLowerCase()
       .includes('blackfriday2026');
 
+  const activeBlackFridayCondition = useMemo<BlackFridayCondition>(
+    () => blackFridayCondition ?? DEFAULT_BLACK_FRIDAY_CONDITION,
+    [blackFridayCondition],
+  );
+
+  const getCommissionKey = (commission: Commission) => commission.db_id || commission.id;
+
   /** Ponto de venda real (empresa que vendeu), com fallback para o PV genérico. */
   const getCommissionPointOfSale = (commission: Commission) =>
     canonicalizePointOfSale(commission.pointOfSale?.trim() || commission.pv) || commission.pv;
@@ -405,8 +474,9 @@ export const Commissions = () => {
     let breakdown: any[] = [];
     let totals = { consultant: 0, manager: 0, angel: 0, grandTotal: 0 };
 
-    if (isCustomRulesMode) {
-      customRules.forEach(rule => {
+    if (isBlackFridayMode || isCustomRulesMode) {
+      const rules = isBlackFridayMode ? activeBlackFridayCondition.rules : customRules;
+      rules.forEach(rule => {
         const numInstallments = (rule.endInstallment - rule.startInstallment + 1);
         const consVal = calcPercent(rule.consultantRate) * numInstallments;
         const manVal = calcPercent(rule.managerRate) * numInstallments;
@@ -453,7 +523,7 @@ export const Commissions = () => {
 
     totals.grandTotal = totals.consultant + totals.manager + totals.angel;
     return { credit, breakdown, totals };
-  }, [creditValue, hasAngel, isCustomRulesMode, customRules]);
+  }, [creditValue, hasAngel, isCustomRulesMode, isBlackFridayMode, customRules, activeBlackFridayCondition]);
 
   const getInstallmentValues = (commission: Commission, installment: number) => {
     const taxMultiplier = 1 - ((commission.taxRate || 0) / 100);
@@ -507,10 +577,11 @@ export const Commissions = () => {
     setIsSaving(true);
     try {
       const taxValue = parseFloat(taxRateInput.replace(',', '.')) || 0;
-      const initialInstallments: Record<string, InstallmentInfo> = {};
-      for (let i = 1; i <= 15; i++) {
-        initialInstallments[i] = { status: 'Pendente' };
-      }
+      const installments = isBlackFridayMode ? activeBlackFridayCondition.installments : 15;
+      const initialInstallments = buildInstallmentDetails(installments);
+      const commissionRules = isBlackFridayMode
+        ? activeBlackFridayCondition.rules
+        : (isCustomRulesMode ? customRules : undefined);
 
       const payload: Omit<Commission, 'id' | 'db_id' | 'criado_em'> = {
         date: saleDate,
@@ -522,17 +593,18 @@ export const Commissions = () => {
         managerName: selectedManager === 'default-manager' ? 'N/A' : selectedManager,
         angelName: hasAngel ? (selectedAngel === 'default-angel' ? undefined : selectedAngel) : undefined,
         pv: selectedPV,
+        planCondition: isBlackFridayMode ? BLACK_FRIDAY_PLAN : undefined,
         value: credit,
         taxRate: taxValue,
         netValue: simulation.totals.grandTotal * (1 - (taxValue / 100)),
-        installments: 15,
+        installments,
         status: 'Em Andamento',
         installmentDetails: initialInstallments,
         consultantValue: simulation.totals.consultant,
         managerValue: simulation.totals.manager,
         angelValue: simulation.totals.angel,
         receivedValue: 0,
-        customRules: isCustomRulesMode ? customRules : undefined
+        customRules: commissionRules
       };
 
       await addCommission(payload);
@@ -562,14 +634,14 @@ export const Commissions = () => {
       toast('Esta comissão já está marcada como concluída.');
       return;
     }
-    if (!window.confirm(`Tem certeza que deseja marcar TODAS as 15 parcelas da comissão de "${commission.clientName}" como PAGAS? Esta ação não pode ser desfeita.`)) {
+    if (!window.confirm(`Tem certeza que deseja marcar TODAS as ${commission.installments || 15} parcelas da comissão de "${commission.clientName}" como PAGAS? Esta ação não pode ser desfeita.`)) {
       return;
     }
 
     try {
       const updatedInstallmentDetails: Record<string, InstallmentInfo> = {};
-      for (let i = 1; i <= 15; i++) {
-        updatedInstallmentDetails[i.toString()] = { status: 'Pago' };
+      for (let i = 1; i <= (commission.installments || 15); i++) {
+        updatedInstallmentDetails[i.toString()] = { ...(commission.installmentDetails[i.toString()] || {}), status: 'Pago' };
       }
 
       await updateCommission(commission.db_id!, {
@@ -634,6 +706,68 @@ export const Commissions = () => {
     setCustomRulesText(rules => rules.filter(r => r.id !== id));
   };
 
+  const handleUpdateBlackRuleText = (id: string, field: keyof CustomRuleText, value: string, isDecimal: boolean) => {
+    const sanitizedValue = isDecimal
+      ? value.replace(/[^0-9,]/g, '').replace(/,(?=.*,)/g, '')
+      : value.replace(/[^0-9]/g, '');
+
+    setBlackFridayRulesText(rules => rules.map(r => r.id === id ? { ...r, [field]: sanitizedValue } : r));
+  };
+
+  const handleAddBlackRule = () => {
+    const installments = parseInt(blackFridayInstallmentsInput, 10) || DEFAULT_BLACK_FRIDAY_CONDITION.installments;
+    const newId = crypto.randomUUID();
+    setBlackFridayRulesText(rules => [...rules, {
+      id: newId,
+      startInstallment: String(installments),
+      endInstallment: String(installments),
+      consultantRate: '0',
+      managerRate: '0',
+      angelRate: '0',
+    }]);
+  };
+
+  const handleRemoveBlackRule = (id: string) => {
+    setBlackFridayRulesText(rules => rules.filter(rule => rule.id !== id));
+  };
+
+  const handleSaveBlackFridayCondition = () => {
+    if (!canManageBlackFriday) return;
+
+    const installments = parseInt(blackFridayInstallmentsInput, 10);
+    if (!Number.isFinite(installments) || installments < 1 || installments > 60) {
+      toast.error('Informe uma quantidade de parcelas entre 1 e 60.');
+      return;
+    }
+
+    const rules: CommissionRule[] = blackFridayRulesText.map(rule => ({
+      id: rule.id,
+      startInstallment: parseInt(rule.startInstallment, 10) || 0,
+      endInstallment: parseInt(rule.endInstallment, 10) || 0,
+      consultantRate: parseFloat(rule.consultantRate.replace(',', '.')) || 0,
+      managerRate: parseFloat(rule.managerRate.replace(',', '.')) || 0,
+      angelRate: parseFloat(rule.angelRate.replace(',', '.')) || 0,
+    }));
+
+    if (rules.length === 0) {
+      toast.error('Adicione pelo menos uma faixa para a Condição Black.');
+      return;
+    }
+
+    const invalidRule = rules.find(rule =>
+      rule.startInstallment < 1 ||
+      rule.endInstallment < rule.startInstallment ||
+      rule.endInstallment > installments,
+    );
+    if (invalidRule) {
+      toast.error('Revise as faixas: elas devem começar em 1 e não passar da quantidade de parcelas.');
+      return;
+    }
+
+    updateBlackFridayCondition({ installments, rules, planCondition: BLACK_FRIDAY_PLAN });
+    toast.success('Condição Black salva e disponível para o histórico!');
+  };
+
   const clearFilters = () => {
     setFilterStartDate('');
     setFilterEndDate('');
@@ -642,6 +776,7 @@ export const Commissions = () => {
     setFilterPV([]);
     setFilterStatus([]);
     setOnlyMissingInfo(false);
+    setOnlyBlackFriday(false);
     setSearchTerm('');
   };
 
@@ -679,6 +814,7 @@ export const Commissions = () => {
     return commissions.filter(c => {
       if (isAngelMode && !c.angelName) return false;
       if (onlyMissingInfo && getMissingCommissionInfo(c).length === 0) return false;
+      if (onlyBlackFriday && !isBlackFridayPlan(c.planCondition)) return false;
 
       const commissionDate = new Date(c.date + 'T00:00:00');
       const overallStatus = getOverallStatus(c.installmentDetails);
@@ -700,7 +836,74 @@ export const Commissions = () => {
 
       return matchesSearch && matchesStart && matchesEnd && matchesConsultant && matchesAngel && matchesPV && matchesStatus;
     }).sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
-  }, [commissions, searchTerm, filterStartDate, filterEndDate, filterConsultant, filterAngel, filterPV, filterStatus, isAngelMode, onlyMissingInfo]);
+  }, [commissions, searchTerm, filterStartDate, filterEndDate, filterConsultant, filterAngel, filterPV, filterStatus, isAngelMode, onlyMissingInfo, onlyBlackFriday]);
+
+  const allHistorySelected = filteredHistory.length > 0 && filteredHistory.every(c => selectedCommissionIds.includes(getCommissionKey(c)));
+
+  const toggleSelectAllHistory = () => {
+    const visibleIds = filteredHistory.map(getCommissionKey);
+    setSelectedCommissionIds(prev =>
+      allHistorySelected
+        ? prev.filter(id => !visibleIds.includes(id))
+        : Array.from(new Set([...prev, ...visibleIds])),
+    );
+  };
+
+  const toggleCommissionSelection = (commission: Commission) => {
+    const key = getCommissionKey(commission);
+    setSelectedCommissionIds(prev => prev.includes(key) ? prev.filter(id => id !== key) : [...prev, key]);
+  };
+
+  const handleApplyBlackFriday = async () => {
+    if (!canManageBlackFriday) return;
+
+    if (!blackFridayCondition || blackFridayCondition.rules.length === 0) {
+      toast.error('Configure e salve a Condição Black no Simulador antes de aplicar.');
+      setActiveTab('calculator');
+      return;
+    }
+
+    const selected = commissions.filter(c => selectedCommissionIds.includes(getCommissionKey(c)));
+    if (selected.length === 0) {
+      toast.error('Selecione pelo menos uma comissão no histórico.');
+      return;
+    }
+
+    setIsSaving(true);
+    try {
+      for (const commission of selected) {
+        const installmentDetails = buildInstallmentDetails(
+          blackFridayCondition.installments,
+          commission.installmentDetails || {},
+        );
+        const totals = getCustomRuleTotals(
+          commission.value,
+          blackFridayCondition.rules,
+          !!commission.angelName,
+        );
+        const taxRate = commission.taxRate || 0;
+
+        await updateCommission(commission.db_id!, {
+          planCondition: blackFridayCondition.planCondition || BLACK_FRIDAY_PLAN,
+          customRules: blackFridayCondition.rules,
+          installments: blackFridayCondition.installments,
+          installmentDetails,
+          consultantValue: totals.consultant,
+          managerValue: totals.manager,
+          angelValue: totals.angel,
+          netValue: totals.grandTotal * (1 - (taxRate / 100)),
+          status: getOverallStatus(installmentDetails),
+        });
+      }
+
+      toast.success(`Condição Black aplicada em ${selected.length} ${selected.length === 1 ? 'comissão' : 'comissões'}!`);
+      setSelectedCommissionIds([]);
+    } catch (error: any) {
+      toast.error(error.message || 'Falha ao aplicar a Condição Black.');
+    } finally {
+      setIsSaving(false);
+    }
+  };
 
   const missingInfoCount = useMemo(
     () => commissions.filter(c => getMissingCommissionInfo(c).length > 0).length,
@@ -726,7 +929,7 @@ export const Commissions = () => {
     filteredHistory.forEach(c => {
       const status = getOverallStatus(c.installmentDetails);
       const paidCount = Object.values(c.installmentDetails).filter(s => s.status === 'Pago').length;
-      const totalInstallments = 15;
+      const totalInstallments = c.installments || 15;
       const progressPercent = (paidCount / totalInstallments) * 100;
 
       if (status === 'Em Andamento') { inProgress++; inProgressCount++; }
@@ -989,16 +1192,10 @@ export const Commissions = () => {
       const hasAngelCommission = !!updatedCommission.angelName;
       const customRulesValue = updatedCommission.customRules || [];
 
-      const recalculatedTotals = { consultant: 0, manager: 0, angel: 0, grandTotal: 0 };
+      let recalculatedTotals = { consultant: 0, manager: 0, angel: 0, grandTotal: 0 };
 
       if (customRulesValue.length > 0) {
-        const pct = (p: number) => credit * (p / 100);
-        customRulesValue.forEach(rule => {
-          const numInstallments = (rule.endInstallment - rule.startInstallment + 1);
-          recalculatedTotals.consultant += pct(rule.consultantRate) * numInstallments;
-          recalculatedTotals.manager += pct(rule.managerRate) * numInstallments;
-          recalculatedTotals.angel += hasAngelCommission ? pct(rule.angelRate) * numInstallments : 0;
-        });
+        recalculatedTotals = getCustomRuleTotals(credit, customRulesValue, hasAngelCommission);
       } else {
         const manRules = hasAngelCommission ? DEFAULT_RULES.manager.withAngel : DEFAULT_RULES.manager.noAngel;
         recalculatedTotals.consultant = (credit * DEFAULT_RULES.consultant.p1_10 * 10) +
@@ -1311,8 +1508,14 @@ export const Commissions = () => {
                 </div>
                 <div className="flex items-center justify-between p-4 border border-blue-200 dark:border-blue-800 rounded-lg bg-blue-50 dark:bg-blue-900/20">
                   <div><span className="block font-medium text-blue-900 dark:text-blue-200">Personalizar Regras?</span><span className="text-xs text-blue-600 dark:text-blue-400">Definir coeficientes por faixa</span></div>
-                  <label className="relative inline-flex items-center cursor-pointer"><input type="checkbox" className="sr-only peer" checked={isCustomRulesMode} onChange={() => setIsCustomRulesMode(!isCustomRulesMode)} /><div className="w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer dark:bg-slate-600 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-gray-600 peer-checked:bg-brand-500"></div></label>
+                  <label className="relative inline-flex items-center cursor-pointer"><input type="checkbox" className="sr-only peer" checked={isCustomRulesMode} onChange={() => { setIsCustomRulesMode(!isCustomRulesMode); setIsBlackFridayMode(false); }} /><div className="w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer dark:bg-slate-600 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-gray-600 peer-checked:bg-brand-500"></div></label>
                 </div>
+                {canManageBlackFriday && (
+                  <div className="flex items-center justify-between p-4 border border-purple-200 dark:border-purple-800 rounded-lg bg-purple-50 dark:bg-purple-900/20">
+                    <div><span className="block font-medium text-purple-900 dark:text-purple-200">Condição Black Friday</span><span className="text-xs text-purple-600 dark:text-purple-400">Usar a condição salva na simulação e na venda</span></div>
+                    <label className="relative inline-flex items-center cursor-pointer"><input type="checkbox" className="sr-only peer" checked={isBlackFridayMode} onChange={() => { setIsBlackFridayMode(!isBlackFridayMode); setIsCustomRulesMode(false); }} /><div className="w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer dark:bg-slate-600 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-gray-600 peer-checked:bg-purple-600"></div></label>
+                  </div>
+                )}
               </div>
             </div>
 
@@ -1422,8 +1625,68 @@ export const Commissions = () => {
             <div className="bg-white dark:bg-slate-800 rounded-xl border border-gray-200 dark:border-slate-700 shadow-sm overflow-hidden h-full">
               <div className="px-6 py-4 border-b border-gray-200 dark:border-slate-700 bg-gray-50 dark:bg-slate-700/50 flex justify-between items-center">
                 <h2 className="font-bold text-gray-900 dark:text-white">Detalhamento da Simulação (Valores Brutos)</h2>
-                <span className="text-xs text-gray-500 dark:text-gray-400 bg-white dark:bg-slate-800 px-2 py-1 rounded border border-gray-200 dark:border-slate-600">Base: {creditValue || 'R$ 0,00'}</span>
+                <span className="text-xs text-gray-500 dark:text-gray-400 bg-white dark:bg-slate-800 px-2 py-1 rounded border border-gray-200 dark:border-slate-600">
+                  Base: {creditValue || 'R$ 0,00'}{isBlackFridayMode ? ` • ${activeBlackFridayCondition.installments}x Black` : ''}
+                </span>
               </div>
+
+              {canManageBlackFriday && isBlackFridayMode && (
+                <div className="p-4 border-b border-gray-200 dark:border-slate-700 bg-purple-50 dark:bg-purple-900/20">
+                  <div className="flex flex-wrap items-start justify-between gap-3 mb-3">
+                    <div>
+                      <h3 className="text-sm font-semibold text-purple-900 dark:text-purple-200">Configuração da Condição Black</h3>
+                      <p className="text-xs text-purple-700 dark:text-purple-300 mt-0.5">
+                        Preencha as faixas e salve. A condição fica disponível para todas as comissões selecionadas no histórico.
+                      </p>
+                    </div>
+                    <span className={`text-[11px] font-bold px-2 py-1 rounded-full ${blackFridayCondition ? 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300' : 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300'}`}>
+                      {blackFridayCondition ? 'Condição salva' : 'Ainda não salva'}
+                    </span>
+                  </div>
+
+                  <div className="mb-3 max-w-xs">
+                    <label className="block text-xs font-medium text-purple-800 dark:text-purple-200 mb-1">Quantidade de parcelas</label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      value={blackFridayInstallmentsInput}
+                      onChange={e => setBlackFridayInstallmentsInput(e.target.value.replace(/\D/g, ''))}
+                      placeholder="18"
+                      className="w-full p-1.5 text-sm border border-purple-300 dark:border-purple-700 bg-white dark:bg-slate-700 rounded"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-12 gap-2 items-center mb-2">
+                    <div className="col-span-4 text-xs font-medium text-gray-700 dark:text-gray-300 text-center">Parcelas</div>
+                    <div className="col-span-2 text-xs font-medium text-gray-700 dark:text-gray-300 text-center">Consultor</div>
+                    <div className="col-span-2 text-xs font-medium text-gray-700 dark:text-gray-300 text-center">Gestor</div>
+                    <div className="col-span-2 text-xs font-medium text-gray-700 dark:text-gray-300 text-center">Anjo</div>
+                    <div className="col-span-2"></div>
+                  </div>
+                  <div className="space-y-2">
+                    {blackFridayRulesText.map(rule => (
+                      <div key={rule.id} className="grid grid-cols-12 gap-2 items-center">
+                        <div className="col-span-4 flex items-center gap-1">
+                          <input type="text" inputMode="numeric" placeholder="De" value={rule.startInstallment} onChange={e => handleUpdateBlackRuleText(rule.id, 'startInstallment', e.target.value, false)} className="w-full p-1.5 text-sm border-gray-300 dark:border-slate-600 bg-white dark:bg-slate-700 rounded" />
+                          <span className="text-xs">-</span>
+                          <input type="text" inputMode="numeric" placeholder="Até" value={rule.endInstallment} onChange={e => handleUpdateBlackRuleText(rule.id, 'endInstallment', e.target.value, false)} className="w-full p-1.5 text-sm border-gray-300 dark:border-slate-600 bg-white dark:bg-slate-700 rounded" />
+                        </div>
+                        <div className="col-span-2"><input type="text" inputMode="decimal" placeholder="Cons %" value={rule.consultantRate} onChange={e => handleUpdateBlackRuleText(rule.id, 'consultantRate', e.target.value, true)} className="w-full p-1.5 text-sm border-gray-300 dark:border-slate-600 bg-white dark:bg-slate-700 rounded" /></div>
+                        <div className="col-span-2"><input type="text" inputMode="decimal" placeholder="Gestor %" value={rule.managerRate} onChange={e => handleUpdateBlackRuleText(rule.id, 'managerRate', e.target.value, true)} className="w-full p-1.5 text-sm border-gray-300 dark:border-slate-600 bg-white dark:bg-slate-700 rounded" /></div>
+                        <div className="col-span-2"><input type="text" inputMode="decimal" placeholder="Anjo %" disabled={!hasAngel} value={rule.angelRate} onChange={e => handleUpdateBlackRuleText(rule.id, 'angelRate', e.target.value, true)} className="w-full p-1.5 text-sm border-gray-300 dark:border-slate-600 bg-white dark:bg-slate-700 rounded disabled:bg-gray-100 dark:disabled:bg-slate-800" /></div>
+                        <div className="col-span-2 flex justify-end"><button onClick={() => handleRemoveBlackRule(rule.id)} className="p-2 text-gray-400 hover:text-red-500"><Trash2 className="w-4 h-4" /></button></div>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-3 mt-3">
+                    <button onClick={handleAddBlackRule} className="text-xs text-purple-700 dark:text-purple-300 font-semibold flex items-center"><Plus className="w-3 h-3 mr-1" />Adicionar Faixa</button>
+                    <button onClick={handleSaveBlackFridayCondition} className="flex items-center gap-1.5 rounded-lg bg-purple-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-purple-700 transition">
+                      <Save className="w-3.5 h-3.5" /> Salvar Condição Black
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {isCustomRulesMode && (
                 <div className="p-4 border-b border-gray-200 dark:border-slate-700 bg-blue-50 dark:bg-blue-900/20">
@@ -1497,12 +1760,35 @@ export const Commissions = () => {
           <div className="bg-white dark:bg-slate-800 p-6 rounded-xl border border-gray-200 dark:border-slate-700 shadow-sm space-y-6 mb-6">
             <div className="flex items-center justify-between mb-2">
               <h3 className="text-sm font-bold text-gray-700 dark:text-gray-300 flex items-center uppercase tracking-wide"><Filter className="w-4 h-4 mr-2" />Filtros Avançados</h3>
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center gap-3">
                 <button onClick={() => setIsAngelMode(!isAngelMode)} className={`text-xs flex items-center px-3 py-1.5 rounded-full border transition-all font-medium ${isAngelMode ? 'bg-yellow-100 border-yellow-300 text-yellow-800 dark:bg-yellow-900/40 dark:text-yellow-300 dark:border-yellow-700' : 'bg-gray-50 border-gray-200 text-gray-600 dark:bg-slate-700 dark:border-slate-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-slate-600'}`}>
                   {isAngelMode ? <Crown className="w-3.5 h-3.5 mr-1.5 fill-yellow-500 text-yellow-600" /> : <Crown className="w-3.5 h-3.5 mr-1.5" />}
                   {isAngelMode ? 'Modo Anjo Ativo' : 'Modo Pagamento Anjo'}
                 </button>
-                {(filterStartDate || filterEndDate || filterConsultant.length > 0 || filterAngel.length > 0 || filterPV.length > 0 || filterStatus.length > 0 || onlyMissingInfo || searchTerm) && (<button onClick={clearFilters} className="text-xs flex items-center text-red-500 hover:text-red-700 transition"><XCircle className="w-3 h-3 mr-1" />Limpar Filtros</button>)}
+                <button
+                  onClick={() => setOnlyBlackFriday(value => !value)}
+                  className={`text-xs flex items-center px-3 py-1.5 rounded-full border transition-all font-medium ${onlyBlackFriday ? 'bg-gradient-to-r from-purple-600 to-indigo-600 border-purple-600 text-white shadow-sm' : 'bg-gray-50 border-gray-200 text-gray-600 dark:bg-slate-700 dark:border-slate-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-slate-600'}`}
+                >
+                  <Filter className="w-3.5 h-3.5 mr-1.5" />
+                  {onlyBlackFriday ? 'Somente Black Friday' : 'Filtrar Black Friday'}
+                </button>
+                {canManageBlackFriday && (
+                  <button
+                    onClick={handleApplyBlackFriday}
+                    disabled={selectedCommissionIds.length === 0 || isSaving}
+                    className="text-xs flex items-center px-3 py-1.5 rounded-full border border-purple-300 bg-purple-50 text-purple-700 font-semibold hover:bg-purple-100 disabled:opacity-50 disabled:cursor-not-allowed dark:border-purple-700 dark:bg-purple-900/30 dark:text-purple-300 dark:hover:bg-purple-900/50"
+                    title="Aplica a Condição Black configurada nas comissões selecionadas"
+                  >
+                    <Wand2 className="w-3.5 h-3.5 mr-1.5" />
+                    Comissão Black{selectedCommissionIds.length > 0 ? ` (${selectedCommissionIds.length})` : ''}
+                  </button>
+                )}
+                {selectedCommissionIds.length > 0 && canManageBlackFriday && (
+                  <button onClick={() => setSelectedCommissionIds([])} className="text-xs flex items-center text-gray-500 hover:text-red-500 transition">
+                    <XCircle className="w-3 h-3 mr-1" />Limpar seleção
+                  </button>
+                )}
+                {(filterStartDate || filterEndDate || filterConsultant.length > 0 || filterAngel.length > 0 || filterPV.length > 0 || filterStatus.length > 0 || onlyMissingInfo || onlyBlackFriday || searchTerm) && (<button onClick={clearFilters} className="text-xs flex items-center text-red-500 hover:text-red-700 transition"><XCircle className="w-3 h-3 mr-1" />Limpar Filtros</button>)}
               </div>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
@@ -1641,6 +1927,17 @@ export const Commissions = () => {
               <table className="w-full text-left text-sm text-gray-600 dark:text-gray-300">
                 <thead className="bg-gray-50 dark:bg-slate-700/50 text-gray-500 dark:text-gray-400 text-xs uppercase">
                   <tr>
+                    {canManageBlackFriday && (
+                      <th className="px-4 py-3">
+                        <input
+                          type="checkbox"
+                          checked={allHistorySelected}
+                          onChange={toggleSelectAllHistory}
+                          title="Selecionar todas as comissões visíveis"
+                          className="h-4 w-4 cursor-pointer accent-purple-600"
+                        />
+                      </th>
+                    )}
                     <th className="px-4 py-3">Data</th>
                     <th className="px-4 py-3">Cliente / Produto</th>
                     <th className="px-4 py-3">Consultor & Equipe</th>
@@ -1651,11 +1948,11 @@ export const Commissions = () => {
                 </thead>
                 <tbody className="divide-y divide-gray-100 dark:divide-slate-700">
                   {filteredHistory.length === 0 ? (
-                    <tr><td colSpan={6} className="px-6 py-12 text-center text-gray-400">Nenhuma venda encontrada.</td></tr>
+                    <tr><td colSpan={canManageBlackFriday ? 7 : 6} className="px-6 py-12 text-center text-gray-400">Nenhuma venda encontrada.</td></tr>
                   ) : (
                     filteredHistory.map(c => {
                       const paidCount = Object.values(c.installmentDetails).filter(s => s.status === 'Pago').length;
-                      const totalInstallments = 15;
+                      const totalInstallments = c.installments || 15;
                       const progressPercent = (paidCount / totalInstallments) * 100;
                       const status = getOverallStatus(c.installmentDetails);
                       const statusColors: Record<CommissionStatus, string> = {
@@ -1675,6 +1972,17 @@ export const Commissions = () => {
                       return (
                         <React.Fragment key={c.db_id}>
                           <tr className={`${rowBgColor[status]} hover:bg-gray-50 dark:hover:bg-slate-700/30 transition`}>
+                            {canManageBlackFriday && (
+                              <td className="px-4 py-3 align-top">
+                                <input
+                                  type="checkbox"
+                                  checked={selectedCommissionIds.includes(getCommissionKey(c))}
+                                  onChange={() => toggleCommissionSelection(c)}
+                                  title="Selecionar comissão para aplicar a Condição Black"
+                                  className="h-4 w-4 cursor-pointer accent-purple-600"
+                                />
+                              </td>
+                            )}
                             <td className="px-4 py-3 align-top"><div className="text-sm font-medium text-gray-900 dark:text-white">{new Date(c.date + 'T00:00:00').toLocaleDateString('pt-BR')}</div><div className="text-xs text-gray-500">{new Date(c.date + 'T00:00:00').toLocaleDateString('pt-BR', { weekday: 'long' })}</div></td>
                             <td className="px-4 py-3 align-top"><div className="font-bold text-gray-900 dark:text-white flex items-center">{c.clientName}{c.angelName && <span title={`Anjo: ${c.angelName}`}><Crown className="ml-2 h-3.5 w-3.5 text-yellow-500" /></span>}</div>{getMissingCommissionInfo(c).length > 0 && (
                               <button
@@ -1781,7 +2089,7 @@ export const Commissions = () => {
                           </tr>
                           {expandedRow === c.db_id && (
                             <tr className={`${rowBgColor[status]}`}>
-                              <td colSpan={6} className="p-4">
+                              <td colSpan={canManageBlackFriday ? 7 : 6} className="p-4">
                                 <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-2">
                                   {Object.entries(c.installmentDetails).map(([num, info]) => {
                                     const installmentInfo = info as InstallmentInfo;

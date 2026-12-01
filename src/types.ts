@@ -200,6 +200,13 @@ export interface CommissionRule {
   angelRate: number;
 }
 
+/** Condição global da Black Friday, configurada no simulador e reutilizada no histórico. */
+export interface BlackFridayCondition {
+  installments: number;
+  rules: CommissionRule[];
+  planCondition: string;
+}
+
 export interface Commission {
   id: string;
   db_id?: string;
@@ -720,6 +727,8 @@ export interface AppContextType {
   setCandidates: React.Dispatch<React.SetStateAction<Candidate[]>>;
   teamMembers: TeamMember[];
   commissions: Commission[];
+  blackFridayCondition: BlackFridayCondition | null;
+  updateBlackFridayCondition: (condition: BlackFridayCondition | null) => void;
   walletClients: WalletClient[];
   updateWalletClient: (client: WalletClient) => void;
   teamStructures: TeamStructure[];
