@@ -883,7 +883,9 @@ export const Commissions = () => {
         );
         const taxRate = commission.taxRate || 0;
 
-        await updateCommission(commission.db_id!, {
+        // Envia a comissão completa: nunca substituir o JSON por apenas os campos da Black.
+        const updatedCommission: Commission = {
+          ...commission,
           planCondition: blackFridayCondition.planCondition || BLACK_FRIDAY_PLAN,
           customRules: blackFridayCondition.rules,
           installments: blackFridayCondition.installments,
@@ -893,7 +895,9 @@ export const Commissions = () => {
           angelValue: totals.angel,
           netValue: totals.grandTotal * (1 - (taxRate / 100)),
           status: getOverallStatus(installmentDetails),
-        });
+        };
+
+        await updateCommission(commission.db_id!, updatedCommission);
       }
 
       toast.success(`Condição Black aplicada em ${selected.length} ${selected.length === 1 ? 'comissão' : 'comissões'}!`);

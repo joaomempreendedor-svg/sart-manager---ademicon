@@ -1525,7 +1525,20 @@ const updateProcess = useCallback(async (id: string, updates: Partial<Process>, 
       if (error) throw error; refetchCommissions(); return { success: true, count: commissionList.length };
     },
     updateCommission: async (id: string, updates: Partial<Commission>) => {
-      const { error } = await supabase.from('commissions').update({ data: updates }).eq('id', id);
+      // Mescla com o registro atual: um update parcial nunca deve apagar
+      // cliente, data, valor, gestor ou consultor já salvos na comissão.
+      const { data: currentRow, error: fetchError } = await supabase
+        .from('commissions')
+        .select('data')
+        .eq('id', id)
+        .maybeSingle();
+      if (fetchError) throw fetchError;
+
+      const nextData: Record<string, any> = { ...(currentRow?.data ?? {}), ...updates };
+      delete nextData.db_id;
+      delete nextData.criado_em;
+
+      const { error } = await supabase.from('commissions').update({ data: nextData }).eq('id', id);
       if (error) throw error; refetchCommissions();
     },
     deleteCommission: async (id: string) => { const { error } = await supabase.from('commissions').delete().eq('id', id); if (error) throw error; refetchCommissions(); },
