@@ -15,6 +15,7 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { getCommissionMissingInfo, getOverallStatus } from '@/utils/commissionUtils';
 import { canonicalizePointOfSale } from '@/lib/pointOfSale';
+import { getCommissionIdentityKey } from '@/lib/commissionImport';
 import { hasRole } from '@/lib/teamMember';
 
 const formatCurrency = (value: number) => {
@@ -2427,7 +2428,41 @@ export const Commissions = () => {
         isOpen={isImportModalOpen}
         onClose={() => setIsImportModalOpen(false)}
         onImport={async payloads => {
-          await addCommissions(payloads);
+          // Evita duplicar vendas já existentes quando a mesma planilha é importada de novo.
+          const existingKeys = new Set(
+            commissions.map(c =>
+              getCommissionIdentityKey({
+                clientName: c.clientName,
+                date: c.date,
+                value: c.value,
+                group: c.group,
+                quota: c.quota,
+                consultant: c.consultant,
+                pv: c.pv,
+                pointOfSale: c.pointOfSale,
+                planCondition: c.planCondition,
+              }),
+            ),
+          );
+
+          const seen = new Set<string>();
+          const newPayloads = payloads.filter(payload => {
+            const key = getCommissionIdentityKey(payload);
+            if (existingKeys.has(key) || seen.has(key)) return false;
+            seen.add(key);
+            return true;
+          });
+
+          const skipped = payloads.length - newPayloads.length;
+          if (newPayloads.length === 0) {
+            toast('Nenhuma comissão nova para importar. Todas já existem no histórico.', { icon: 'ℹ️' });
+            return;
+          }
+
+          await addCommissions(newPayloads);
+          if (skipped > 0) {
+            toast.success(`${newPayloads.length} importada(s), ${skipped} já existente(s) ignorada(s).`);
+          }
           setActiveTab('history');
         }}
         consultants={consultants.map(c => c.name)}

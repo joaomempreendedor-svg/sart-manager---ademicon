@@ -304,6 +304,32 @@ export const parseCommissionWorkbook = (
   return { rows, skippedUnpaid };
 };
 
+type CommissionIdentitySource = Pick<Commission, 'clientName' | 'date' | 'value' | 'group' | 'quota' | 'consultant' | 'pv' | 'pointOfSale' | 'planCondition'>;
+
+const normalizeIdentityNumber = (value: number | string) => {
+  const parsed = typeof value === 'number' ? value : parseImportMoney(value);
+  return Number.isFinite(parsed) ? parsed.toFixed(2) : '0.00';
+};
+
+/**
+ * Chave de identidade para evitar importar a mesma comissão duas vezes.
+ * Usa os campos que identificam a venda; se grupo/cota existem, eles dominam.
+ */
+export const getCommissionIdentityKey = (commission: CommissionIdentitySource): string => {
+  const group = normalizeImportKey(commission.group || '');
+  const quota = normalizeImportKey(commission.quota || '');
+  const client = normalizeImportKey(commission.clientName || '');
+  const date = String(commission.date || '').slice(0, 10);
+  const value = normalizeIdentityNumber(commission.value);
+  const consultant = normalizeImportKey(commission.consultant || '');
+
+  if (group && quota) {
+    return ['gq', group, quota, client, date, value].join('|');
+  }
+
+  return ['fallback', client, date, value, consultant, group, quota].join('|');
+};
+
 export const buildCommissionPayload = (row: CommissionImportRow): Omit<Commission, 'id' | 'db_id' | 'criado_em'> => {
   const credit = parseImportMoney(row.value);
   const angel = row.hasAngel && row.angel.trim() ? row.angel.trim() : undefined;
