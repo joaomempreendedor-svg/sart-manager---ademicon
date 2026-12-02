@@ -466,9 +466,9 @@ export const Commissions = () => {
   const getCommissionPointOfSale = (commission: Commission) =>
     canonicalizePointOfSale(commission.pointOfSale?.trim() || commission.pv) || commission.pv;
 
-  /** No relatório o consultor exibido é o ponto de venda real da venda. */
+  /** No relatório o consultor exibido é a pessoa (Prévia/Autorizado), nunca o PV. */
   const getReportConsultantName = (commission: Commission) =>
-    canonicalizePointOfSale(commission.pointOfSale?.trim()) || commission.consultant;
+    commission.consultant?.trim() || 'Sem consultor';
 
   /** Campos em branco na importação (tarja no histórico). */
   const getMissingCommissionInfo = (commission: Commission): string[] => getCommissionMissingInfo(commission);
@@ -1190,7 +1190,7 @@ export const Commissions = () => {
       'Data da Venda': item.saleDate ? new Date(item.saleDate + 'T00:00:00').toLocaleDateString('pt-BR') : 'N/A',
       'Valor do Crédito': item.creditValue,
       'Cliente': item.commission.clientName,
-      'Consultor (PV)': getReportConsultantName(item.commission),
+      'Consultor': getReportConsultantName(item.commission),
       'Gestor': item.commission.managerName,
       'Anjo': item.commission.angelName || 'N/A',
       'Parcela': parseInt(item.installmentNumber),
@@ -2220,7 +2220,7 @@ export const Commissions = () => {
                 <input type="month" value={reportMonth} onChange={(e) => setReportMonth(e.target.value)} className="border border-gray-300 dark:border-slate-600 rounded-lg p-2 bg-white dark:bg-slate-700 text-gray-900 dark:text-white" />
               </div>
               <div className="flex-1">
-                <label className="block text-sm font-medium mb-2 text-gray-700 dark:text-gray-300">Filtrar por Consultor (PV):</label>
+                <label className="block text-sm font-medium mb-2 text-gray-700 dark:text-gray-300">Filtrar por Consultor:</label>
                 <MultiSelectFilter
                   options={reportConsultantOptions}
                   selected={reportConsultant}
@@ -2337,7 +2337,7 @@ export const Commissions = () => {
                       <th className="py-2 px-4">Data Venda</th>
                       <th className="py-2 px-4">Valor Crédito</th>
                       <th className="py-2 px-4">Cliente</th>
-                      <th className="py-2 px-4">Consultor (PV)</th>
+                      <th className="py-2 px-4">Consultor</th>
                       <th className="py-2 px-4">Gestor</th>
                       <th className="py-2 px-4">Anjo</th>
                       <th className="py-2 px-4">Parcela</th>
