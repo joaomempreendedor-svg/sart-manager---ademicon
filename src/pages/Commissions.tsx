@@ -9,6 +9,7 @@ import toast from 'react-hot-toast';
 import { EditCommissionModal } from '@/components/EditCommissionModal';
 import { MarkInstallmentRangeModal } from '@/components/MarkInstallmentRangeModal';
 import ImportCommissionsModal from '@/components/gestor/ImportCommissionsModal';
+import ImportCommissionPaymentsModal from '@/components/gestor/ImportCommissionPaymentsModal';
 import { MultiSelectFilter } from '@/components/ui/MultiSelectFilter';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
@@ -120,6 +121,7 @@ export const Commissions = () => {
     blackFridayCondition,
     updateBlackFridayCondition,
     updateInstallmentStatus,
+    markInstallmentsAsPaid,
     cutoffPeriods,
     addCutoffPeriod,
     updateCutoffPeriod,
@@ -127,6 +129,7 @@ export const Commissions = () => {
   } = useApp();
 
   const canManageBlackFriday = user?.role === 'GESTOR' || user?.role === 'ADMIN';
+  const canManagePayments = user?.role === 'GESTOR' || user?.role === 'ADMIN';
 
   const [activeTab, setActiveTab] = useState<'calculator' | 'history' | 'reports' | 'links'>('calculator');
   const [searchTerm, setSearchTerm] = useState('');
@@ -189,6 +192,7 @@ export const Commissions = () => {
   const [commissionToEdit, setCommissionToEdit] = useState<Commission | null>(null);
   const [openRulesFromReport, setOpenRulesFromReport] = useState(false);
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
+  const [isPaymentImportModalOpen, setIsPaymentImportModalOpen] = useState(false);
 
   const [isRangeModalOpen, setIsRangeModalOpen] = useState(false);
   const [selectedCommissionForRange, setSelectedCommissionForRange] = useState<Commission | null>(null);
@@ -1788,6 +1792,16 @@ export const Commissions = () => {
                     Comissão Black{selectedCommissionIds.length > 0 ? ` (${selectedCommissionIds.length})` : ''}
                   </button>
                 )}
+                {canManagePayments && (
+                  <button
+                    onClick={() => setIsPaymentImportModalOpen(true)}
+                    className="text-xs flex items-center px-3 py-1.5 rounded-full border border-emerald-300 bg-emerald-50 text-emerald-700 font-semibold hover:bg-emerald-100 dark:border-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300 dark:hover:bg-emerald-900/50"
+                    title="Importar o relatório de pagamentos e dar baixa nas parcelas"
+                  >
+                    <Upload className="w-3.5 h-3.5 mr-1.5" />
+                    Importar pagamentos
+                  </button>
+                )}
                 {selectedCommissionIds.length > 0 && canManageBlackFriday && (
                   <button onClick={() => setSelectedCommissionIds([])} className="text-xs flex items-center text-gray-500 hover:text-red-500 transition">
                     <XCircle className="w-3 h-3 mr-1" />Limpar seleção
@@ -1797,7 +1811,7 @@ export const Commissions = () => {
               </div>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-              <div className="col-span-1"><label className="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-2">Busca Geral</label><div className="relative"><input type="text" placeholder="Cliente, Grupo..." className="w-full pl-9 border border-gray-300 dark:border-slate-600 rounded-lg p-2.5 text-sm bg-gray-50 dark:bg-slate-700 text-gray-900 dark:text-white focus:ring-brand-500 focus:border-brand-500" value={searchTerm} onChange={e => setSearchTerm(e.target.value)} /><Search className="w-4 h-4 text-gray-400 absolute left-3 top-3" /></div></div>
+              <div className="col-span-1"><label className="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-2">Busca Geral</label><div className="relative"><input type="text" placeholder="Cliente, Grupo, Cota..." className="w-full pl-9 border border-gray-300 dark:border-slate-600 rounded-lg p-2.5 text-sm bg-gray-50 dark:bg-slate-700 text-gray-900 dark:text-white focus:ring-brand-500 focus:border-brand-500" value={searchTerm} onChange={e => setSearchTerm(e.target.value)} /><Search className="w-4 h-4 text-gray-400 absolute left-3 top-3" /></div></div>
               <div className="col-span-1"><label className="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-2">De (Data)</label><input type="date" className="w-full border border-gray-300 dark:border-slate-600 rounded-lg p-2.5 text-sm bg-gray-50 dark:bg-slate-700 text-gray-900 dark:text-white focus:ring-brand-500 focus:border-brand-500" value={filterStartDate} onChange={e => setFilterStartDate(e.target.value)} /></div>
               <div className="col-span-1"><label className="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-2">Até (Data)</label><input type="date" className="w-full border border-gray-300 dark:border-slate-600 rounded-lg p-2.5 text-sm bg-gray-50 dark:bg-slate-700 text-gray-900 dark:text-white focus:ring-brand-500 focus:border-brand-500" value={filterEndDate} onChange={e => setFilterEndDate(e.target.value)} /></div>
               <div className="col-span-1">
@@ -2469,6 +2483,21 @@ export const Commissions = () => {
         managers={managers.map(m => m.name)}
         angels={supervisors.map(a => a.name)}
         pvs={pvs}
+      />
+
+      <ImportCommissionPaymentsModal
+        isOpen={isPaymentImportModalOpen}
+        onClose={() => setIsPaymentImportModalOpen(false)}
+        commissions={commissions}
+        onImport={async payments => {
+          await markInstallmentsAsPaid(
+            payments.map(payment => ({
+              commissionId: payment.commission.db_id!,
+              installmentNumber: payment.installmentNumber,
+              paidDate: payment.paidDate,
+            })),
+          );
+        }}
       />
 
       {isQuickPayModalOpen && quickPayCommission && (

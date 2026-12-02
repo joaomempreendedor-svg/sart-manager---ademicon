@@ -1565,6 +1565,52 @@ const updateProcess = useCallback(async (id: string, updates: Partial<Process>, 
       setCommissions(prev => prev.map(c => (c.db_id === commissionDbId ? { ...updatedCommission } : c)));
       toast.success(`Parcela ${installmentNumber} marcada como ${newStatus}.`);
     },
+    markInstallmentsAsPaid: async payments => {
+      if (!payments.length) return;
+
+      // Agrupa por comissão para que várias parcelas da mesma venda sejam gravadas
+      // em uma única atualização, sem uma sobrescrever a outra.
+      const grouped = new Map<string, Array<{ installmentNumber: number; paidDate?: string }>>();
+      payments.forEach(payment => {
+        const list = grouped.get(payment.commissionId) || [];
+        list.push({ installmentNumber: payment.installmentNumber, paidDate: payment.paidDate });
+        grouped.set(payment.commissionId, list);
+      });
+
+      const updatedCommissions: Commission[] = [];
+      for (const [commissionId, installments] of grouped) {
+        const current = commissions.find(c => c.db_id === commissionId);
+        if (!current) continue;
+
+        const details = { ...(current.installmentDetails || {}) };
+        installments.forEach(({ installmentNumber, paidDate }) => {
+          const key = installmentNumber.toString();
+          const prev = details[key] || { status: 'Pendente' as InstallmentStatus };
+          const effectiveDate = paidDate || new Date().toISOString().split('T')[0];
+          details[key] = {
+            ...prev,
+            status: 'Pago',
+            paidDate: effectiveDate,
+            competenceMonth: calculateCompetenceMonth(effectiveDate),
+          };
+        });
+
+        const updatedCommission: Commission = {
+          ...current,
+          installmentDetails: details,
+          status: getOverallStatus(details),
+        };
+        const { db_id, criado_em, ...dataToSave } = updatedCommission as any;
+        const { error } = await supabase.from('commissions').update({ data: dataToSave }).eq('id', commissionId);
+        if (error) throw error;
+        updatedCommissions.push(updatedCommission);
+      }
+
+      if (updatedCommissions.length > 0) {
+        const updatedById = new Map(updatedCommissions.map(c => [c.db_id!, c]));
+        setCommissions(prev => prev.map(c => updatedById.get(c.db_id!) ?? c));
+      }
+    },
     addCutoffPeriod, updateCutoffPeriod, deleteCutoffPeriod,
     addOnlineOnboardingSession, deleteOnlineOnboardingSession, addVideoToTemplate, deleteVideoFromTemplate,
     addCrmPipeline: async (name: string) => {
