@@ -1190,6 +1190,8 @@ export const Commissions = () => {
       'Data da Venda': item.saleDate ? new Date(item.saleDate + 'T00:00:00').toLocaleDateString('pt-BR') : 'N/A',
       'Valor do Crédito': item.creditValue,
       'Cliente': item.commission.clientName,
+      'Grupo': item.commission.group || 'N/A',
+      'Cota': item.commission.quota || 'N/A',
       'Consultor': getReportConsultantName(item.commission),
       'Gestor': item.commission.managerName,
       'Anjo': item.commission.angelName || 'N/A',
@@ -1203,12 +1205,14 @@ export const Commissions = () => {
 
     const worksheet = XLSX.utils.json_to_sheet(dataToExport);
     const currencyFormat = 'R$ #,##0.00';
-    const currencyCols = ['B', 'J', 'K', 'L'];
+    const currencyCols = ['B', 'L', 'M', 'N'];
 
     worksheet['!cols'] = [
       { wch: 15 },
       { wch: 20 },
       { wch: 25 },
+      { wch: 10 },
+      { wch: 10 },
       { wch: 25 },
       { wch: 25 },
       { wch: 25 },
@@ -2331,12 +2335,14 @@ export const Commissions = () => {
               <hr className="my-6 border-gray-200 dark:border-slate-700" />
 
               <div className="overflow-x-auto">
-                <table className="w-full text-sm min-w-[1400px]">
+                <table className="w-full text-sm min-w-[1600px]">
                   <thead className="text-left text-gray-500 dark:text-gray-400">
                     <tr className="border-b dark:border-slate-700">
                       <th className="py-2 px-4">Data Venda</th>
                       <th className="py-2 px-4">Valor Crédito</th>
                       <th className="py-2 px-4">Cliente</th>
+                      <th className="py-2 px-4">Grupo</th>
+                      <th className="py-2 px-4">Cota</th>
                       <th className="py-2 px-4">Consultor</th>
                       <th className="py-2 px-4">Gestor</th>
                       <th className="py-2 px-4">Anjo</th>
@@ -2355,6 +2361,8 @@ export const Commissions = () => {
                         <td className="py-2 px-4">{new Date(item.saleDate + 'T00:00:00').toLocaleDateString('pt-BR')}</td>
                         <td className="py-2 px-4">{formatCurrency(item.creditValue)}</td>
                         <td className="py-2 px-4 font-medium text-gray-800 dark:text-gray-200">{item.commission.clientName}</td>
+                        <td className="py-2 px-4 font-mono">{item.commission.group || 'N/A'}</td>
+                        <td className="py-2 px-4 font-mono">{item.commission.quota || 'N/A'}</td>
                         <td className="py-2 px-4 font-medium text-gray-800 dark:text-gray-200">{getReportConsultantName(item.commission)}</td>
                         <td className="py-2 px-4">{item.commission.managerName}</td>
                         <td className="py-2 px-4">{item.commission.angelName || 'N/A'}</td>
