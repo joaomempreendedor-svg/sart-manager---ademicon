@@ -2040,6 +2040,20 @@ export const Commissions = () => {
                         'Cancelado': 'bg-gray-100 text-gray-800 dark:bg-slate-700 dark:text-gray-300'
                       };
                       const progressColor = progressPercent === 100 ? 'bg-green-500' : progressPercent > 50 ? 'bg-blue-500' : 'bg-yellow-500';
+                      const lastPaidInstallment = Object.entries(c.installmentDetails || {})
+                        .filter(([, info]) => info.status === 'Pago')
+                        .sort(([, a], [, b]) => {
+                          const byPaidDate = (b.paidDate || '').localeCompare(a.paidDate || '');
+                          if (byPaidDate !== 0) return byPaidDate;
+                          return (b.competenceMonth || '').localeCompare(a.competenceMonth || '');
+                        })[0];
+                      const lastPaymentCompetence = lastPaidInstallment?.[1]?.competenceMonth;
+                      const lastPaymentDate = lastPaidInstallment?.[1]?.paidDate;
+                      const lastPaymentLabel = lastPaymentCompetence
+                        ? formatMonthYear(lastPaymentCompetence)
+                        : lastPaymentDate
+                          ? new Date(lastPaymentDate + 'T00:00:00').toLocaleDateString('pt-BR')
+                          : '';
                       const rowBgColor: Record<CommissionStatus, string> = {
                         'Em Andamento': 'bg-yellow-50 dark:bg-yellow-900/20',
                         'Atraso': 'bg-red-50 dark:bg-red-900/20',
@@ -2105,7 +2119,17 @@ export const Commissions = () => {
                               )}
                             </td>
                             <td className="px-4 py-3 align-top"><div className="text-base font-bold text-gray-900 dark:text-white">{formatCurrency(c.value)}</div><div className="text-xs text-gray-500" title={`PV da planilha: ${c.pv}`}>PV: {getCommissionPointOfSale(c)}</div></td>
-                            <td className="px-4 py-3 align-top"><div className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium ${statusColors[status]}`}>{status}</div><div className="mt-2"><div className="flex justify-between text-xs text-gray-500 dark:text-gray-400 mb-1"><span>{paidCount}/{totalInstallments}</span><span>{Math.round(progressPercent)}%</span></div><div className="w-full bg-gray-200 dark:bg-slate-600 rounded-full h-1.5"><div className={`h-1.5 rounded-full ${progressColor}`} style={{ width: `${progressPercent}%` }}></div></div></div></td>
+                            <td className="px-4 py-3 align-top"><div className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium ${statusColors[status]}`}>{status}</div><div className="mt-2"><div className="flex justify-between text-xs text-gray-500 dark:text-gray-400 mb-1"><span>{paidCount}/{totalInstallments}</span><span>{Math.round(progressPercent)}%</span></div><div className="w-full bg-gray-200 dark:bg-slate-600 rounded-full h-1.5"><div className={`h-1.5 rounded-full ${progressColor}`} style={{ width: `${progressPercent}%` }}></div></div></div>
+                              {lastPaymentLabel && (
+                                <div
+                                  className="mt-2 flex items-center gap-1.5 rounded-md border border-indigo-200 bg-indigo-50 px-2 py-1 text-[11px] font-semibold text-indigo-700 dark:border-indigo-800 dark:bg-indigo-900/30 dark:text-indigo-300"
+                                  title={`Competência do último pagamento${lastPaymentDate ? ` (pago em ${new Date(lastPaymentDate + 'T00:00:00').toLocaleDateString('pt-BR')})` : ''}`}
+                                >
+                                  <CalendarCheck className="h-3 w-3 shrink-0" />
+                                  <span className="truncate">Competência do último pagamento: {lastPaymentLabel}</span>
+                                </div>
+                              )}
+                            </td>
                             <td className="px-4 py-3 text-right align-top">
                               <div className="flex justify-end items-center">
                                 {status !== 'Concluído' && (
