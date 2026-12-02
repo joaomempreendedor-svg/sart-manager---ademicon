@@ -99,6 +99,36 @@ const buildInstallmentDetails = (installments: number, previous: Record<string, 
   return details;
 };
 
+/**
+ * Aplica as faixas da Condição Black em uma comissão.
+ * O histórico das parcelas (status, data de pagamento e competência) é preservado,
+ * mas o valor de todas elas — inclusive as já pagas — passa a usar as novas faixas.
+ */
+const applyBlackFridayConditionToCommission = (
+  commission: Commission,
+  condition: BlackFridayCondition,
+): Commission => {
+  const installmentDetails = buildInstallmentDetails(
+    condition.installments,
+    commission.installmentDetails || {},
+  );
+  const totals = getCustomRuleTotals(commission.value, condition.rules, !!commission.angelName);
+  const taxRate = commission.taxRate || 0;
+
+  return {
+    ...commission,
+    planCondition: condition.planCondition || BLACK_FRIDAY_PLAN,
+    customRules: condition.rules,
+    installments: condition.installments,
+    installmentDetails,
+    consultantValue: totals.consultant,
+    managerValue: totals.manager,
+    angelValue: totals.angel,
+    netValue: totals.grandTotal * (1 - (taxRate / 100)),
+    status: getOverallStatus(installmentDetails),
+  };
+};
+
 interface DetailedInstallment {
   commission: Commission;
   installmentNumber: string;
@@ -736,7 +766,7 @@ export const Commissions = () => {
     setBlackFridayRulesText(rules => rules.filter(rule => rule.id !== id));
   };
 
-  const handleSaveBlackFridayCondition = () => {
+  const handleSaveBlackFridayCondition = async () => {
     if (!canManageBlackFriday) return;
 
     const installments = parseInt(blackFridayInstallmentsInput, 10);
@@ -769,8 +799,55 @@ export const Commissions = () => {
       return;
     }
 
-    updateBlackFridayCondition({ installments, rules, planCondition: BLACK_FRIDAY_PLAN });
-    toast.success('Condição Black salva e disponível para o histórico!');
+    const condition: BlackFridayCondition = { installments, rules, planCondition: BLACK_FRIDAY_PLAN };
+    updateBlackFridayCondition(condition);
+
+    // Reaplica as novas faixas em todas as comissões que já usam a Condição Black,
+    // atualizando também as parcelas já pagas (sem apagar data de pagamento/competência).
+    const blackCommissions = commissions.filter(c => c.db_id && isBlackFridayPlan(c.planCondition));
+    if (blackCommissions.length === 0) {
+      toast.success('Condição Black salva e disponível para o histórico!');
+      return;
+    }
+
+    setIsSaving(true);
+    let updatedCount = 0;
+    const skipped: string[] = [];
+
+    try {
+      for (const commission of blackCommissions) {
+        const paidBeyondNewRange = Object.entries(commission.installmentDetails || {}).find(
+          ([number, info]) => info.status === 'Pago' && Number(number) > installments,
+        );
+
+        if (paidBeyondNewRange) {
+          skipped.push(`${commission.clientName || commission.quota} (parcela ${paidBeyondNewRange[0]} paga)`);
+          continue;
+        }
+
+        await updateCommission(
+          commission.db_id!,
+          applyBlackFridayConditionToCommission(commission, condition),
+        );
+        updatedCount += 1;
+      }
+
+      const savedMessage = `Condição Black salva${updatedCount > 0 ? ` e reaplicada em ${updatedCount} ${updatedCount === 1 ? 'comissão' : 'comissões'}` : ''}, incluindo as parcelas já pagas.`;
+
+      if (skipped.length > 0) {
+        toast.success(savedMessage);
+        toast.error(
+          `${skipped.length} ${skipped.length === 1 ? 'comissão não foi atualizada' : 'comissões não foram atualizadas'} porque têm parcela paga acima da nova quantidade de parcelas: ${skipped.slice(0, 3).join(', ')}${skipped.length > 3 ? '...' : ''}.`,
+          { duration: 8000 },
+        );
+      } else {
+        toast.success(savedMessage);
+      }
+    } catch (error: any) {
+      toast.error(error?.message || 'Condição salva, mas falhou ao reaplicar nas comissões.');
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   const clearFilters = () => {
@@ -877,31 +954,9 @@ export const Commissions = () => {
     setIsSaving(true);
     try {
       for (const commission of selected) {
-        const installmentDetails = buildInstallmentDetails(
-          blackFridayCondition.installments,
-          commission.installmentDetails || {},
-        );
-        const totals = getCustomRuleTotals(
-          commission.value,
-          blackFridayCondition.rules,
-          !!commission.angelName,
-        );
-        const taxRate = commission.taxRate || 0;
-
-        // Envia a comissão completa: nunca substituir o JSON por apenas os campos da Black.
-        const updatedCommission: Commission = {
-          ...commission,
-          planCondition: blackFridayCondition.planCondition || BLACK_FRIDAY_PLAN,
-          customRules: blackFridayCondition.rules,
-          installments: blackFridayCondition.installments,
-          installmentDetails,
-          consultantValue: totals.consultant,
-          managerValue: totals.manager,
-          angelValue: totals.angel,
-          netValue: totals.grandTotal * (1 - (taxRate / 100)),
-          status: getOverallStatus(installmentDetails),
-        };
-
+        // Recalcula as faixas em todas as parcelas, inclusive as já pagas,
+        // preservando status, data de pagamento e competência.
+        const updatedCommission = applyBlackFridayConditionToCommission(commission, blackFridayCondition);
         await updateCommission(commission.db_id!, updatedCommission);
       }
 
@@ -1690,8 +1745,8 @@ export const Commissions = () => {
 
                   <div className="flex flex-wrap items-center gap-3 mt-3">
                     <button onClick={handleAddBlackRule} className="text-xs text-purple-700 dark:text-purple-300 font-semibold flex items-center"><Plus className="w-3 h-3 mr-1" />Adicionar Faixa</button>
-                    <button onClick={handleSaveBlackFridayCondition} className="flex items-center gap-1.5 rounded-lg bg-purple-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-purple-700 transition">
-                      <Save className="w-3.5 h-3.5" /> Salvar Condição Black
+                    <button onClick={handleSaveBlackFridayCondition} disabled={isSaving} className="flex items-center gap-1.5 rounded-lg bg-purple-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-purple-700 transition disabled:opacity-50 disabled:cursor-not-allowed">
+                      {isSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />} {isSaving ? 'Reaplicando...' : 'Salvar Condição Black'}
                     </button>
                   </div>
                 </div>
