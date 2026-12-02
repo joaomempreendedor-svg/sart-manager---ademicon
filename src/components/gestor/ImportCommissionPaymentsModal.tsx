@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import * as XLSX from 'xlsx';
-import { AlertTriangle, Banknote, CheckCircle2, FileSpreadsheet, Loader2, UploadCloud, XCircle } from 'lucide-react';
+import { AlertTriangle, Banknote, CheckCircle2, FileSpreadsheet, ListChecks, Loader2, Search, UploadCloud, XCircle } from 'lucide-react';
 import {
   Dialog,
   DialogContent,
@@ -18,6 +18,7 @@ import {
   CommissionPaymentMatchStatus,
   CommissionPaymentPreviewRow,
   CommissionPaymentReportRow,
+  findPendingInstallmentsOutsideReport,
   matchCommissionPaymentRows,
   parseCommissionPaymentWorkbook,
 } from '@/lib/commissionPaymentImport';
@@ -30,6 +31,9 @@ interface ImportCommissionPaymentsModalProps {
 }
 
 const todayIso = () => new Date().toISOString().split('T')[0];
+
+/** Evita renderizar milhares de linhas de uma vez na conferência. */
+const OUTSIDE_ROWS_LIMIT = 500;
 
 const statusStyles: Record<CommissionPaymentMatchStatus, string> = {
   ready: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-300',
@@ -70,9 +74,26 @@ const ImportCommissionPaymentsModal = ({
   const [paymentDate, setPaymentDate] = useState(todayIso());
   const [isProcessing, setIsProcessing] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
+  const [activeView, setActiveView] = useState<'report' | 'outside'>('report');
+  const [outsideSearch, setOutsideSearch] = useState('');
 
   const lookup = useMemo(() => buildCommissionPaymentLookup(commissions), [commissions]);
   const previewRows = useMemo(() => matchCommissionPaymentRows(rows, lookup), [rows, lookup]);
+
+  const outsideRows = useMemo(
+    () => findPendingInstallmentsOutsideReport(commissions, rows),
+    [commissions, rows],
+  );
+
+  const filteredOutsideRows = useMemo(() => {
+    const term = outsideSearch.trim().toLowerCase();
+    if (!term) return outsideRows;
+    return outsideRows.filter(({ commission, installmentNumber }) =>
+      [commission.clientName, commission.group, commission.quota, commission.consultant, String(installmentNumber)]
+        .filter(Boolean)
+        .some(value => String(value).toLowerCase().includes(term)),
+    );
+  }, [outsideRows, outsideSearch]);
 
   const readyRows = useMemo(
     () => previewRows.filter((row): row is CommissionPaymentPreviewRow & { commission: Commission; installment: number } =>
@@ -108,6 +129,8 @@ const ImportCommissionPaymentsModal = ({
       setRows(parsed);
       setIgnoredRows(ignored);
       setFileName(file.name);
+      setActiveView('report');
+      setOutsideSearch('');
       toast.success(
         `${parsed.length} parcela(s) carregada(s).${ignored > 0 ? ` ${ignored} linha(s) ignorada(s).` : ''}`,
       );
@@ -125,6 +148,8 @@ const ImportCommissionPaymentsModal = ({
     setPaymentDate(todayIso());
     setIsProcessing(false);
     setIsImporting(false);
+    setActiveView('report');
+    setOutsideSearch('');
     onClose();
   };
 
@@ -251,63 +276,155 @@ const ImportCommissionPaymentsModal = ({
                 )}
               </div>
 
-              <div className="overflow-x-auto rounded-xl border border-gray-200 dark:border-slate-700">
-                <table className="w-full min-w-[980px] text-xs">
-                  <thead className="bg-gray-50 text-left uppercase tracking-wide text-gray-500 dark:bg-slate-700 dark:text-gray-300">
-                    <tr>
-                      <th className="px-3 py-2">Grupo</th>
-                      <th className="px-3 py-2">Cota</th>
-                      <th className="px-3 py-2">Parcela</th>
-                      <th className="px-3 py-2">Cliente do relatório</th>
-                      <th className="px-3 py-2">Status do relatório</th>
-                      <th className="px-3 py-2">Venda no sistema</th>
-                      <th className="px-3 py-2">Situação</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-gray-100 dark:divide-slate-700">
-                    {previewRows.map(row => (
-                      <tr key={row.id} className={rowTone[row.matchStatus]}>
-                        <td className="px-3 py-2 font-mono">{row.group}</td>
-                        <td className="px-3 py-2 font-mono font-semibold">{row.quota}</td>
-                        <td className="px-3 py-2 font-mono">{row.installment || '-'}</td>
-                        <td className="px-3 py-2">
-                          <div className="max-w-[220px] truncate" title={row.clientName}>{row.clientName || '-'}</div>
-                          {row.contract && <div className="text-[10px] text-gray-400">Contrato {row.contract}</div>}
-                          {row.sourceRows > 1 && (
-                            <div className="text-[10px] text-gray-400">{row.sourceRows} linhas do relatório</div>
-                          )}
-                        </td>
-                        <td className="px-3 py-2">{row.status || '-'}</td>
-                        <td className="px-3 py-2">
-                          {row.commission ? (
-                            <>
-                              <div className="max-w-[220px] truncate font-medium" title={row.commission.clientName}>
-                                {row.commission.clientName || 'Sem cliente'}
-                              </div>
-                              <div className="text-[10px] text-gray-400">
-                                {row.commission.group}/{row.commission.quota} • {row.commission.consultant || 'Sem consultor'}
-                              </div>
-                            </>
-                          ) : (
-                            <span className="text-gray-400">-</span>
-                          )}
-                        </td>
-                        <td className="px-3 py-2">
-                          <span className={`inline-flex rounded-full px-2 py-0.5 font-semibold ${statusStyles[row.matchStatus]}`}>
-                            {statusLabels[row.matchStatus]}
-                          </span>
-                          {row.reason && <div className="mt-1 text-[10px] text-gray-500 dark:text-slate-400">{row.reason}</div>}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+              <div className="flex flex-wrap items-center gap-2 border-b border-gray-200 dark:border-slate-700">
+                <button
+                  type="button"
+                  onClick={() => setActiveView('report')}
+                  className={`flex items-center gap-1.5 rounded-t-lg px-3 py-2 text-xs font-semibold transition ${activeView === 'report' ? 'border-b-2 border-emerald-600 text-emerald-700 dark:text-emerald-300' : 'text-gray-500 hover:text-gray-700 dark:text-slate-400 dark:hover:text-slate-200'}`}
+                >
+                  <FileSpreadsheet className="h-3.5 w-3.5" /> Prévia do relatório ({previewRows.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveView('outside')}
+                  className={`flex items-center gap-1.5 rounded-t-lg px-3 py-2 text-xs font-semibold transition ${activeView === 'outside' ? 'border-b-2 border-amber-500 text-amber-700 dark:text-amber-300' : 'text-gray-500 hover:text-gray-700 dark:text-slate-400 dark:hover:text-slate-200'}`}
+                >
+                  <ListChecks className="h-3.5 w-3.5" /> Fora do relatório ({outsideRows.length})
+                </button>
               </div>
 
-              {readyRows.some(row => !row.paymentDate) && (
-                <p className="text-[11px] text-amber-700 dark:text-amber-300">
-                  Algumas linhas não têm data de pagamento no relatório. Para elas será usada a data informada acima.
-                </p>
+              {activeView === 'report' ? (
+                <>
+                  <div className="overflow-x-auto rounded-xl border border-gray-200 dark:border-slate-700">
+                    <table className="w-full min-w-[980px] text-xs">
+                      <thead className="bg-gray-50 text-left uppercase tracking-wide text-gray-500 dark:bg-slate-700 dark:text-gray-300">
+                        <tr>
+                          <th className="px-3 py-2">Grupo</th>
+                          <th className="px-3 py-2">Cota</th>
+                          <th className="px-3 py-2">Parcela</th>
+                          <th className="px-3 py-2">Cliente do relatório</th>
+                          <th className="px-3 py-2">Status do relatório</th>
+                          <th className="px-3 py-2">Venda no sistema</th>
+                          <th className="px-3 py-2">Situação</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-gray-100 dark:divide-slate-700">
+                        {previewRows.map(row => (
+                          <tr key={row.id} className={rowTone[row.matchStatus]}>
+                            <td className="px-3 py-2 font-mono">{row.group}</td>
+                            <td className="px-3 py-2 font-mono font-semibold">{row.quota}</td>
+                            <td className="px-3 py-2 font-mono">{row.installment || '-'}</td>
+                            <td className="px-3 py-2">
+                              <div className="max-w-[220px] truncate" title={row.clientName}>{row.clientName || '-'}</div>
+                              {row.contract && <div className="text-[10px] text-gray-400">Contrato {row.contract}</div>}
+                              {row.sourceRows > 1 && (
+                                <div className="text-[10px] text-gray-400">{row.sourceRows} linhas do relatório</div>
+                              )}
+                            </td>
+                            <td className="px-3 py-2">{row.status || '-'}</td>
+                            <td className="px-3 py-2">
+                              {row.commission ? (
+                                <>
+                                  <div className="max-w-[220px] truncate font-medium" title={row.commission.clientName}>
+                                    {row.commission.clientName || 'Sem cliente'}
+                                  </div>
+                                  <div className="text-[10px] text-gray-400">
+                                    {row.commission.group}/{row.commission.quota} • {row.commission.consultant || 'Sem consultor'}
+                                  </div>
+                                </>
+                              ) : (
+                                <span className="text-gray-400">-</span>
+                              )}
+                            </td>
+                            <td className="px-3 py-2">
+                              <span className={`inline-flex rounded-full px-2 py-0.5 font-semibold ${statusStyles[row.matchStatus]}`}>
+                                {statusLabels[row.matchStatus]}
+                              </span>
+                              {row.reason && <div className="mt-1 text-[10px] text-gray-500 dark:text-slate-400">{row.reason}</div>}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  {readyRows.some(row => !row.paymentDate) && (
+                    <p className="text-[11px] text-amber-700 dark:text-amber-300">
+                      Algumas linhas não têm data de pagamento no relatório. Para elas será usada a data informada acima.
+                    </p>
+                  )}
+                </>
+              ) : (
+                <>
+                  <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[11px] text-amber-800 dark:border-amber-800 dark:bg-amber-950/20 dark:text-amber-200">
+                    Estas são as parcelas <strong>ainda não pagas no sistema</strong> que <strong>não aparecem no relatório</strong>.
+                    A importação não altera nada nelas — elas continuam como estão no histórico.
+                  </div>
+
+                  <div className="relative">
+                    <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-gray-400" />
+                    <input
+                      type="text"
+                      value={outsideSearch}
+                      onChange={event => setOutsideSearch(event.target.value)}
+                      placeholder="Filtrar por cliente, grupo, cota, consultor ou parcela..."
+                      className="w-full rounded-lg border border-gray-300 bg-white py-2 pl-9 pr-3 text-sm text-gray-900 focus:border-brand-500 focus:ring-brand-500 dark:border-slate-600 dark:bg-slate-900 dark:text-white"
+                    />
+                  </div>
+
+                  <div className="overflow-x-auto rounded-xl border border-gray-200 dark:border-slate-700">
+                    <table className="w-full min-w-[900px] text-xs">
+                      <thead className="bg-gray-50 text-left uppercase tracking-wide text-gray-500 dark:bg-slate-700 dark:text-gray-300">
+                        <tr>
+                          <th className="px-3 py-2">Grupo</th>
+                          <th className="px-3 py-2">Cota</th>
+                          <th className="px-3 py-2">Parcela</th>
+                          <th className="px-3 py-2">Cliente</th>
+                          <th className="px-3 py-2">Consultor</th>
+                          <th className="px-3 py-2">Status atual</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-gray-100 dark:divide-slate-700">
+                        {filteredOutsideRows.length === 0 ? (
+                          <tr>
+                            <td colSpan={6} className="px-3 py-6 text-center text-gray-500 dark:text-slate-400">
+                              {outsideRows.length === 0
+                                ? 'Todas as parcelas pendentes do sistema estão no relatório.'
+                                : 'Nenhuma parcela encontrada para o filtro informado.'}
+                            </td>
+                          </tr>
+                        ) : (
+                          filteredOutsideRows.slice(0, OUTSIDE_ROWS_LIMIT).map(({ commission, installmentNumber, status }) => (
+                            <tr key={`${commission.db_id || commission.id}-${installmentNumber}`} className="hover:bg-gray-50 dark:hover:bg-slate-700/40">
+                              <td className="px-3 py-2 font-mono">{commission.group || 'N/A'}</td>
+                              <td className="px-3 py-2 font-mono font-semibold">{commission.quota || 'N/A'}</td>
+                              <td className="px-3 py-2 font-mono">{installmentNumber}</td>
+                              <td className="px-3 py-2">
+                                <div className="max-w-[240px] truncate" title={commission.clientName}>{commission.clientName || 'Sem cliente'}</div>
+                              </td>
+                              <td className="px-3 py-2">
+                                <div className="max-w-[180px] truncate" title={commission.consultant}>{commission.consultant || 'Sem consultor'}</div>
+                              </td>
+                              <td className="px-3 py-2">
+                                <span className={`inline-flex rounded-full px-2 py-0.5 font-semibold ${status === 'Atraso' ? 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300' : 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-300'}`}>
+                                  {status}
+                                </span>
+                              </td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  {filteredOutsideRows.length > 0 && (
+                    <p className="text-[11px] text-gray-500 dark:text-slate-400">
+                      {filteredOutsideRows.length > OUTSIDE_ROWS_LIMIT
+                        ? `Mostrando ${OUTSIDE_ROWS_LIMIT} de ${filteredOutsideRows.length} parcela(s). Use a busca para refinar.`
+                        : `Mostrando ${filteredOutsideRows.length} de ${outsideRows.length} parcela(s) fora do relatório.`}
+                    </p>
+                  )}
+                </>
               )}
             </>
           )}
@@ -317,7 +434,9 @@ const ImportCommissionPaymentsModal = ({
           <p className="text-xs text-gray-500 dark:text-slate-400">
             {rows.length === 0
               ? 'A prévia só aparece depois que você selecionar o relatório.'
-              : `${readyRows.length} parcela(s) serão marcadas como pagas.`}
+              : activeView === 'report'
+                ? `${readyRows.length} parcela(s) serão marcadas como pagas.`
+                : `${outsideRows.length} parcela(s) pendente(s) ficam fora do relatório e não serão alteradas.`}
           </p>
           <div className="flex items-center gap-2">
             <Button type="button" variant="outline" onClick={handleClose} disabled={isImporting}>

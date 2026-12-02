@@ -252,3 +252,47 @@ export const matchCommissionPaymentRows = (
 
     return { ...row, commission, matchStatus: 'ready', currentStatus };
   });
+
+export type PendingInstallmentOutsideReport = {
+  commission: Commission;
+  installmentNumber: number;
+  status: InstallmentStatus;
+};
+
+/**
+ * Lista as parcelas ainda não pagas do sistema que NÃO foram cobertas pelo relatório.
+ * Serve apenas para conferência: nada nelas é alterado pela importação.
+ */
+export const findPendingInstallmentsOutsideReport = (
+  commissions: Commission[],
+  reportRows: CommissionPaymentReportRow[],
+): PendingInstallmentOutsideReport[] => {
+  const covered = new Set<string>();
+  reportRows.forEach(row => {
+    if (!row.installment) return;
+    covered.add(`${normalizePaymentNumber(row.group)}|${normalizePaymentNumber(row.quota)}|${row.installment}`);
+  });
+
+  const pending: PendingInstallmentOutsideReport[] = [];
+
+  commissions.forEach(commission => {
+    const group = normalizePaymentNumber(commission.group);
+    const quota = normalizePaymentNumber(commission.quota);
+    const totalInstallments = commission.installments || 15;
+
+    for (let installment = 1; installment <= totalInstallments; installment++) {
+      const details = commission.installmentDetails?.[String(installment)];
+      const status = details?.status || 'Pendente';
+      if (status === 'Pago' || status === 'Cancelado') continue;
+      if (group && quota && covered.has(`${group}|${quota}|${installment}`)) continue;
+
+      pending.push({ commission, installmentNumber: installment, status });
+    }
+  });
+
+  return pending.sort((a, b) => {
+    const byClient = (a.commission.clientName || '').localeCompare(b.commission.clientName || '', 'pt-BR');
+    if (byClient !== 0) return byClient;
+    return a.installmentNumber - b.installmentNumber;
+  });
+};
