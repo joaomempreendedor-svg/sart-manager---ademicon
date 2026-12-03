@@ -926,7 +926,10 @@ export const Commissions = () => {
         const details = Object.values(c.installmentDetails || {});
         const hasPendingInstallment = details.some(info => info.status !== 'Pago' && info.status !== 'Cancelado');
         const hasPaymentInCompetence = details.some(info => info.status === 'Pago' && info.competenceMonth === filterNoPaymentCompetence);
-        matchesNoPaymentCompetence = hasPendingInstallment && !hasPaymentInCompetence;
+
+        // Comissão cancelada não entra: já foi encerrada e não precisa de atualização.
+        matchesNoPaymentCompetence =
+          overallStatus !== 'Cancelado' && hasPendingInstallment && !hasPaymentInCompetence;
       }
 
       return matchesSearch && matchesStart && matchesEnd && matchesConsultant && matchesAngel && matchesPV && matchesStatus && matchesNoPaymentCompetence;

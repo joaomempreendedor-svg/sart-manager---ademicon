@@ -1,6 +1,7 @@
 import * as XLSX from 'xlsx';
 import type { Commission, InstallmentStatus } from '@/types';
 import { normalizeImportKey, parseImportDate, parseImportMoney } from '@/lib/commissionImport';
+import { getOverallStatus } from '@/utils/commissionUtils';
 
 const COLUMN_SYNONYMS: Record<string, string[]> = {
   group: ['grupo', 'grupo cota', 'numero do grupo', 'n do grupo', 'codigo do grupo'],
@@ -276,6 +277,9 @@ export const findPendingInstallmentsOutsideReport = (
   const pending: PendingInstallmentOutsideReport[] = [];
 
   commissions.forEach(commission => {
+    // Comissão cancelada já está encerrada: não entra como pendência do relatório.
+    if (getOverallStatus(commission.installmentDetails || {}) === 'Cancelado') return;
+
     const group = normalizePaymentNumber(commission.group);
     const quota = normalizePaymentNumber(commission.quota);
     const totalInstallments = commission.installments || 15;
