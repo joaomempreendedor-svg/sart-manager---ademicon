@@ -56,6 +56,8 @@ const MONTHLY_CUTOFF_DAYS: Record<number, number> = {
   1: 19, 2: 18, 3: 19, 4: 19, 5: 19, 6: 17, 7: 19, 8: 19, 9: 19, 10: 19, 11: 19, 12: 19,
 };
 
+const HISTORY_STATUS_OPTIONS: CommissionStatus[] = ['Em Andamento', 'Atraso', 'Concluído', 'Cancelado'];
+
 const getInstallmentStatusColor = (status: InstallmentStatus) => {
   switch (status) {
     case 'Pendente': return 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-300 border-yellow-200 dark:border-yellow-800';
@@ -225,6 +227,10 @@ export const Commissions = () => {
   const [openRulesFromReport, setOpenRulesFromReport] = useState(false);
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [isPaymentImportModalOpen, setIsPaymentImportModalOpen] = useState(false);
+  const [isHistoryExportModalOpen, setIsHistoryExportModalOpen] = useState(false);
+  const [historyExportFormat, setHistoryExportFormat] = useState<'xlsx' | 'pdf'>('xlsx');
+  const [historyExportStatuses, setHistoryExportStatuses] = useState<CommissionStatus[]>(HISTORY_STATUS_OPTIONS);
+  const [isExportingHistory, setIsExportingHistory] = useState(false);
 
   const [isRangeModalOpen, setIsRangeModalOpen] = useState(false);
   const [selectedCommissionForRange, setSelectedCommissionForRange] = useState<Commission | null>(null);
@@ -919,17 +925,23 @@ export const Commissions = () => {
       const matchesPV = filterPV.length === 0 || filterPV.includes(getCommissionPointOfSale(c));
       const matchesStatus = filterStatus.length === 0 || filterStatus.includes(overallStatus);
 
-      // Comissões que ainda têm parcela pendente e nenhum pagamento registrado
-      // na competência selecionada — ou seja, ficaram sem atualização naquele mês.
+      // Comissões que já entraram no fluxo de pagamento (têm ao menos uma parcela
+      // paga), ainda têm parcela em aberto e não tiveram pagamento na competência
+      // selecionada — ou seja, ficaram sem atualização naquele mês.
       let matchesNoPaymentCompetence = true;
       if (filterNoPaymentCompetence) {
         const details = Object.values(c.installmentDetails || {});
+        const hasPaidInstallment = details.some(info => info.status === 'Pago');
         const hasPendingInstallment = details.some(info => info.status !== 'Pago' && info.status !== 'Cancelado');
         const hasPaymentInCompetence = details.some(info => info.status === 'Pago' && info.competenceMonth === filterNoPaymentCompetence);
 
-        // Comissão cancelada não entra: já foi encerrada e não precisa de atualização.
+        // Cancelada não entra: já foi encerrada. Sem nenhuma parcela paga também
+        // não entra: a venda ainda não apareceu em nenhum relatório de pagamento.
         matchesNoPaymentCompetence =
-          overallStatus !== 'Cancelado' && hasPendingInstallment && !hasPaymentInCompetence;
+          overallStatus !== 'Cancelado' &&
+          hasPaidInstallment &&
+          hasPendingInstallment &&
+          !hasPaymentInCompetence;
       }
 
       return matchesSearch && matchesStart && matchesEnd && matchesConsultant && matchesAngel && matchesPV && matchesStatus && matchesNoPaymentCompetence;
@@ -1254,6 +1266,155 @@ export const Commissions = () => {
     const workbook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(workbook, worksheet, 'Comissões');
     XLSX.writeFile(workbook, `Relatorio_Comissoes_${reportData.month}.xlsx`);
+  };
+
+  const historyExportRows = useMemo(
+    () => filteredHistory.filter(c => historyExportStatuses.includes(getOverallStatus(c.installmentDetails))),
+    [filteredHistory, historyExportStatuses],
+  );
+
+  const buildHistoryExportRows = (rows: Commission[]) =>
+    rows.map(commission => {
+      const entries = Object.entries(commission.installmentDetails || {});
+      const paidInstallments = entries
+        .filter(([, info]) => info.status === 'Pago')
+        .sort(([a], [b]) => Number(a) - Number(b));
+      const openInstallments = entries
+        .filter(([, info]) => info.status !== 'Pago' && info.status !== 'Cancelado')
+        .sort(([a], [b]) => Number(a) - Number(b));
+      const lastPaidInstallment = [...paidInstallments].sort(([, a], [, b]) => {
+        const byPaidDate = (b.paidDate || '').localeCompare(a.paidDate || '');
+        if (byPaidDate !== 0) return byPaidDate;
+        return (b.competenceMonth || '').localeCompare(a.competenceMonth || '');
+      })[0];
+      const lastCompetence = lastPaidInstallment?.[1]?.competenceMonth;
+      const lastPaidDate = lastPaidInstallment?.[1]?.paidDate;
+
+      return {
+        'Data da Venda': commission.date
+          ? new Date(commission.date + 'T00:00:00').toLocaleDateString('pt-BR')
+          : 'N/A',
+        'Cliente': commission.clientName,
+        'Grupo': commission.group || 'N/A',
+        'Cota': commission.quota || 'N/A',
+        'Ponto de Venda': getCommissionPointOfSale(commission),
+        'Consultor': commission.consultant?.trim() || 'Sem consultor',
+        'Status': getOverallStatus(commission.installmentDetails),
+        'Parcelas Pagas': `${paidInstallments.length}/${commission.installments || 15}`,
+        'Parcelas em Aberto':
+          openInstallments
+            .map(([number, info]) => `${number}${info.status === 'Atraso' ? ' (atraso)' : ''}`)
+            .join(', ') || 'Nenhuma',
+        'Última Competência Paga': lastCompetence
+          ? formatMonthYear(lastCompetence)
+          : lastPaidDate
+            ? new Date(lastPaidDate + 'T00:00:00').toLocaleDateString('pt-BR')
+            : 'N/A',
+        'Valor do Crédito': commission.value,
+      };
+    });
+
+  const getHistoryExportFileBase = () =>
+    filterNoPaymentCompetence
+      ? `Comissoes_sem_pagamento_${filterNoPaymentCompetence}`
+      : `Comissoes_${new Date().toISOString().slice(0, 10)}`;
+
+  const handleExportHistory = async () => {
+    if (historyExportStatuses.length === 0) {
+      toast.error('Selecione pelo menos um status para exportar.');
+      return;
+    }
+    if (historyExportRows.length === 0) {
+      toast.error('Nenhuma comissão encontrada com os filtros atuais.');
+      return;
+    }
+
+    setIsExportingHistory(true);
+    try {
+      const dataToExport = buildHistoryExportRows(historyExportRows);
+      const fileBase = getHistoryExportFileBase();
+
+      if (historyExportFormat === 'xlsx') {
+        const worksheet = XLSX.utils.json_to_sheet(dataToExport);
+        worksheet['!cols'] = [
+          { wch: 14 },
+          { wch: 28 },
+          { wch: 10 },
+          { wch: 10 },
+          { wch: 18 },
+          { wch: 24 },
+          { wch: 14 },
+          { wch: 14 },
+          { wch: 26 },
+          { wch: 22 },
+          { wch: 18 },
+        ];
+        const valueColumn = 'K';
+        Object.keys(worksheet).forEach(cellRef => {
+          if (cellRef[0] === '!') return;
+          if (cellRef.replace(/[0-9]/g, '') !== valueColumn) return;
+          const cell = worksheet[cellRef];
+          if (cell.t === 'n') cell.z = 'R$ #,##0.00';
+        });
+
+        const workbook = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(workbook, worksheet, 'Comissões');
+        XLSX.writeFile(workbook, `${fileBase}.xlsx`);
+      } else {
+        const { jsPDF } = await import('jspdf');
+        const { default: autoTable } = await import('jspdf-autotable');
+        const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' });
+
+        doc.setFontSize(14);
+        doc.setTextColor(30, 27, 75);
+        doc.text('Relatório de Comissões', 40, 36);
+
+        doc.setFontSize(9);
+        doc.setTextColor(100, 116, 139);
+        const subtitleParts = [
+          filterNoPaymentCompetence
+            ? `Sem pagamento na competência ${formatMonthYear(filterNoPaymentCompetence)}`
+            : 'Histórico completo',
+          `Status: ${historyExportStatuses.join(', ')}`,
+          `Gerado em ${new Date().toLocaleDateString('pt-BR')}`,
+          `${historyExportRows.length} comissão(ões)`,
+        ];
+        doc.text(subtitleParts.join(' • '), 40, 52);
+
+        autoTable(doc, {
+          startY: 68,
+          head: [Object.keys(dataToExport[0])],
+          body: dataToExport.map(row =>
+            Object.values(row).map(value => (typeof value === 'number' ? formatCurrency(value) : String(value ?? ''))),
+          ),
+          styles: { fontSize: 7, cellPadding: 3, textColor: [51, 65, 85] },
+          headStyles: { fillColor: [79, 70, 229], textColor: 255, fontStyle: 'bold' },
+          alternateRowStyles: { fillColor: [248, 250, 252] },
+          margin: { left: 30, right: 30 },
+        });
+
+        const pageCount = doc.getNumberOfPages();
+        for (let page = 1; page <= pageCount; page++) {
+          doc.setPage(page);
+          doc.setFontSize(8);
+          doc.setTextColor(148, 163, 184);
+          doc.text(
+            `Página ${page} de ${pageCount}`,
+            doc.internal.pageSize.getWidth() - 90,
+            doc.internal.pageSize.getHeight() - 18,
+          );
+        }
+
+        doc.save(`${fileBase}.pdf`);
+      }
+
+      toast.success(`${historyExportRows.length} comissão(ões) exportada(s).`);
+      setIsHistoryExportModalOpen(false);
+    } catch (error: any) {
+      toast.error(`Erro ao exportar: ${error?.message || error}`);
+    } finally {
+      setIsExportingHistory(false);
+    }
   };
 
   const handleOpenEditCommissionModal = (commission: Commission) => {
@@ -1867,6 +2028,14 @@ export const Commissions = () => {
                     Comissão Black{selectedCommissionIds.length > 0 ? ` (${selectedCommissionIds.length})` : ''}
                   </button>
                 )}
+                <button
+                  onClick={() => setIsHistoryExportModalOpen(true)}
+                  className="text-xs flex items-center px-3 py-1.5 rounded-full border border-indigo-300 bg-indigo-50 text-indigo-700 font-semibold hover:bg-indigo-100 dark:border-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-300 dark:hover:bg-indigo-900/50"
+                  title="Exportar o histórico filtrado para Excel ou PDF"
+                >
+                  <Download className="w-3.5 h-3.5 mr-1.5" />
+                  Exportar
+                </button>
                 {canManagePayments && (
                   <button
                     onClick={() => setIsPaymentImportModalOpen(true)}
@@ -1940,8 +2109,8 @@ export const Commissions = () => {
                 />
                 <p className="mt-1 text-[11px] text-gray-500 dark:text-gray-400">
                   {filterNoPaymentCompetence
-                    ? 'Comissões com parcela pendente e nenhum pagamento nessa competência.'
-                    : 'Filtra quem ficou sem atualização no mês escolhido.'}
+                    ? 'Comissões que já tiveram algum pagamento, ainda têm parcela em aberto e nenhum pagamento nessa competência.'
+                    : 'Filtra quem já entrou no relatório e ficou sem atualização no mês escolhido.'}
                 </p>
               </div>
             </div>
@@ -2618,6 +2787,141 @@ export const Commissions = () => {
         onSetStatus={setInstallmentsStatus}
         calculateCompetenceMonth={calculateCompetenceMonth}
       />
+
+      {isHistoryExportModalOpen && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+          <div className="w-full max-w-lg rounded-xl bg-white shadow-lg dark:bg-slate-800">
+            <div className="flex items-start justify-between border-b border-gray-200 p-5 dark:border-slate-700">
+              <div>
+                <h3 className="text-lg font-bold text-gray-900 dark:text-white">Exportar histórico</h3>
+                <p className="mt-1 text-sm text-gray-500 dark:text-slate-400">
+                  Exporta exatamente as comissões que estão filtradas no histórico.
+                </p>
+              </div>
+              <button
+                onClick={() => setIsHistoryExportModalOpen(false)}
+                className="text-gray-400 transition hover:text-gray-600 dark:hover:text-gray-200"
+                aria-label="Fechar"
+              >
+                <XCircle className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="space-y-5 p-5">
+              <div>
+                <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-slate-400">
+                  Formato
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setHistoryExportFormat('xlsx')}
+                    className={`rounded-lg border px-3 py-2 text-sm font-semibold transition ${
+                      historyExportFormat === 'xlsx'
+                        ? 'border-emerald-500 bg-emerald-50 text-emerald-700 dark:border-emerald-500 dark:bg-emerald-900/30 dark:text-emerald-300'
+                        : 'border-gray-300 bg-white text-gray-600 hover:bg-gray-50 dark:border-slate-600 dark:bg-slate-900 dark:text-gray-300 dark:hover:bg-slate-700'
+                    }`}
+                  >
+                    Excel (.xlsx)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setHistoryExportFormat('pdf')}
+                    className={`rounded-lg border px-3 py-2 text-sm font-semibold transition ${
+                      historyExportFormat === 'pdf'
+                        ? 'border-red-500 bg-red-50 text-red-700 dark:border-red-500 dark:bg-red-900/30 dark:text-red-300'
+                        : 'border-gray-300 bg-white text-gray-600 hover:bg-gray-50 dark:border-slate-600 dark:bg-slate-900 dark:text-gray-300 dark:hover:bg-slate-700'
+                    }`}
+                  >
+                    PDF
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <div className="mb-2 flex items-center justify-between">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-slate-400">
+                    Status incluídos
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setHistoryExportStatuses(
+                        historyExportStatuses.length === HISTORY_STATUS_OPTIONS.length
+                          ? []
+                          : [...HISTORY_STATUS_OPTIONS],
+                      )
+                    }
+                    className="text-xs font-semibold text-indigo-600 hover:text-indigo-800 dark:text-indigo-300"
+                  >
+                    {historyExportStatuses.length === HISTORY_STATUS_OPTIONS.length ? 'Limpar' : 'Marcar todos'}
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  {HISTORY_STATUS_OPTIONS.map(status => (
+                    <label
+                      key={status}
+                      className="flex cursor-pointer items-center gap-2 rounded-lg border border-gray-200 px-3 py-2 text-sm text-gray-700 dark:border-slate-600 dark:text-gray-200"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={historyExportStatuses.includes(status)}
+                        onChange={() =>
+                          setHistoryExportStatuses(prev =>
+                            prev.includes(status)
+                              ? prev.filter(item => item !== status)
+                              : [...prev, status],
+                          )
+                        }
+                        className="h-4 w-4 accent-indigo-600"
+                      />
+                      {status}
+                    </label>
+                  ))}
+                </div>
+              </div>
+
+              {filterNoPaymentCompetence && (
+                <div className="rounded-lg bg-indigo-50 px-3 py-2 text-xs text-indigo-800 dark:bg-indigo-900/30 dark:text-indigo-200">
+                  Filtro ativo: <strong>sem pagamento em {formatMonthYear(filterNoPaymentCompetence)}</strong>.
+                  Entram somente comissões que já tiveram ao menos um pagamento.
+                </div>
+              )}
+
+              <div className="rounded-lg bg-gray-50 px-3 py-2 text-sm text-gray-700 dark:bg-slate-900 dark:text-gray-300">
+                <strong>{historyExportRows.length}</strong> comissão(ões) serão exportadas
+                {historyExportRows.length !== filteredHistory.length && (
+                  <> de {filteredHistory.length} no filtro atual</>
+                )}
+                .
+              </div>
+            </div>
+
+            <div className="flex gap-2 border-t border-gray-200 p-5 dark:border-slate-700">
+              <button
+                type="button"
+                onClick={() => setIsHistoryExportModalOpen(false)}
+                className="flex-1 rounded-lg bg-gray-200 py-2 font-medium text-gray-800 transition hover:bg-gray-300 dark:bg-slate-600 dark:text-gray-200 dark:hover:bg-slate-500"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={handleExportHistory}
+                disabled={isExportingHistory || historyExportRows.length === 0}
+                className="flex flex-1 items-center justify-center rounded-lg bg-indigo-600 py-2 font-semibold text-white transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {isExportingHistory ? (
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                ) : (
+                  <Download className="mr-2 h-4 w-4" />
+                )}
+                {isExportingHistory ? 'Exportando...' : `Exportar ${historyExportFormat === 'xlsx' ? 'Excel' : 'PDF'}`}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {isQuickPayModalOpen && quickPayCommission && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4" onKeyDown={(e) => { if (e.key === 'Enter') handleQuickPay(); }}>
