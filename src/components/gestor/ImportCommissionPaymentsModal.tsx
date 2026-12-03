@@ -11,7 +11,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Commission } from '@/types';
+import { Commission, InstallmentStatus } from '@/types';
 import toast from 'react-hot-toast';
 import {
   buildCommissionPaymentLookup,
@@ -28,12 +28,24 @@ interface ImportCommissionPaymentsModalProps {
   onClose: () => void;
   commissions: Commission[];
   onImport: (payments: Array<{ commission: Commission; installmentNumber: number; paidDate: string }>) => Promise<void>;
+  onSetStatus: (updates: Array<{ commissionId: string; installmentNumber: number; status: InstallmentStatus; paidDate?: string; competenceMonth?: string }>) => Promise<void>;
+  calculateCompetenceMonth: (paidDate: string) => string;
 }
 
 const todayIso = () => new Date().toISOString().split('T')[0];
 
 /** Evita renderizar milhares de linhas de uma vez na conferência. */
 const OUTSIDE_ROWS_LIMIT = 500;
+
+const formatCompetenceLabel = (value: string) => {
+  if (!value) return '';
+  const [year, month] = value.split('-');
+  if (!year || !month) return value;
+  return new Date(Number(year), Number(month) - 1, 1).toLocaleDateString('pt-BR', {
+    month: 'long',
+    year: 'numeric',
+  });
+};
 
 const statusStyles: Record<CommissionPaymentMatchStatus, string> = {
   ready: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-300',
@@ -67,6 +79,8 @@ const ImportCommissionPaymentsModal = ({
   onClose,
   commissions,
   onImport,
+  onSetStatus,
+  calculateCompetenceMonth,
 }: ImportCommissionPaymentsModalProps) => {
   const [rows, setRows] = useState<CommissionPaymentReportRow[]>([]);
   const [fileName, setFileName] = useState('');
@@ -76,6 +90,11 @@ const ImportCommissionPaymentsModal = ({
   const [isImporting, setIsImporting] = useState(false);
   const [activeView, setActiveView] = useState<'report' | 'outside'>('report');
   const [outsideSearch, setOutsideSearch] = useState('');
+  const [selectedOutside, setSelectedOutside] = useState<string[]>([]);
+  const [bulkStatus, setBulkStatus] = useState<InstallmentStatus>('Pago');
+  const [bulkPaidDate, setBulkPaidDate] = useState(todayIso());
+  const [bulkCompetence, setBulkCompetence] = useState(() => calculateCompetenceMonth(todayIso()));
+  const [isApplyingBulk, setIsApplyingBulk] = useState(false);
 
   const lookup = useMemo(() => buildCommissionPaymentLookup(commissions), [commissions]);
   const previewRows = useMemo(() => matchCommissionPaymentRows(rows, lookup), [rows, lookup]);
@@ -94,6 +113,72 @@ const ImportCommissionPaymentsModal = ({
         .some(value => String(value).toLowerCase().includes(term)),
     );
   }, [outsideRows, outsideSearch]);
+
+  const outsideRowKey = (commission: Commission, installmentNumber: number) =>
+    `${commission.db_id || commission.id}-${installmentNumber}`;
+
+  const visibleOutsideRows = useMemo(
+    () => filteredOutsideRows.slice(0, OUTSIDE_ROWS_LIMIT),
+    [filteredOutsideRows],
+  );
+
+  const selectedOutsideRows = useMemo(
+    () => outsideRows.filter(({ commission, installmentNumber }) =>
+      selectedOutside.includes(outsideRowKey(commission, installmentNumber)),
+    ),
+    [outsideRows, selectedOutside],
+  );
+
+  const toggleOutsideRow = (commission: Commission, installmentNumber: number) => {
+    const key = outsideRowKey(commission, installmentNumber);
+    setSelectedOutside(prev => (prev.includes(key) ? prev.filter(item => item !== key) : [...prev, key]));
+  };
+
+  const toggleAllVisibleOutside = () => {
+    const visibleKeys = visibleOutsideRows.map(({ commission, installmentNumber }) =>
+      outsideRowKey(commission, installmentNumber),
+    );
+    const allSelected = visibleKeys.length > 0 && visibleKeys.every(key => selectedOutside.includes(key));
+
+    setSelectedOutside(prev =>
+      allSelected
+        ? prev.filter(key => !visibleKeys.includes(key))
+        : Array.from(new Set([...prev, ...visibleKeys])),
+    );
+  };
+
+  const handleApplyBulkStatus = async () => {
+    if (selectedOutsideRows.length === 0) {
+      toast.error('Selecione pelo menos uma parcela fora do relatório.');
+      return;
+    }
+    if (bulkStatus === 'Pago' && !bulkPaidDate) {
+      toast.error('Informe a data do pagamento.');
+      return;
+    }
+
+    setIsApplyingBulk(true);
+    try {
+      await onSetStatus(
+        selectedOutsideRows.map(({ commission, installmentNumber }) => ({
+          commissionId: commission.db_id!,
+          installmentNumber,
+          status: bulkStatus,
+          ...(bulkStatus === 'Pago'
+            ? { paidDate: bulkPaidDate, competenceMonth: bulkCompetence || calculateCompetenceMonth(bulkPaidDate) }
+            : {}),
+        })),
+      );
+      toast.success(
+        `${selectedOutsideRows.length} parcela(s) atualizada(s) como ${bulkStatus}.`,
+      );
+      setSelectedOutside([]);
+    } catch (error: any) {
+      toast.error(`Erro ao atualizar as parcelas: ${error?.message || error}`);
+    } finally {
+      setIsApplyingBulk(false);
+    }
+  };
 
   const readyRows = useMemo(
     () => previewRows.filter((row): row is CommissionPaymentPreviewRow & { commission: Commission; installment: number } =>
@@ -131,6 +216,9 @@ const ImportCommissionPaymentsModal = ({
       setFileName(file.name);
       setActiveView('report');
       setOutsideSearch('');
+      setSelectedOutside([]);
+      setBulkPaidDate(paymentDate);
+      setBulkCompetence(calculateCompetenceMonth(paymentDate));
       toast.success(
         `${parsed.length} parcela(s) carregada(s).${ignored > 0 ? ` ${ignored} linha(s) ignorada(s).` : ''}`,
       );
@@ -150,6 +238,8 @@ const ImportCommissionPaymentsModal = ({
     setIsImporting(false);
     setActiveView('report');
     setOutsideSearch('');
+    setSelectedOutside([]);
+    setIsApplyingBulk(false);
     onClose();
   };
 
@@ -358,8 +448,70 @@ const ImportCommissionPaymentsModal = ({
                 <>
                   <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[11px] text-amber-800 dark:border-amber-800 dark:bg-amber-950/20 dark:text-amber-200">
                     Estas são as parcelas <strong>ainda não pagas no sistema</strong> que <strong>não aparecem no relatório</strong>.
-                    A importação não altera nada nelas — elas continuam como estão no histórico.
+                    Selecione as que precisam de ajuste e defina o status manualmente — as não selecionadas continuam como estão.
                   </div>
+
+                  <div className="grid gap-3 rounded-xl border border-gray-200 p-3 dark:border-slate-700 lg:grid-cols-[170px_170px_150px_auto] lg:items-end">
+                    <div>
+                      <Label htmlFor="outsideBulkStatus" className="text-xs">Status</Label>
+                      <select
+                        id="outsideBulkStatus"
+                        value={bulkStatus}
+                        onChange={event => setBulkStatus(event.target.value as InstallmentStatus)}
+                        className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-2 py-2 text-sm text-gray-900 dark:border-slate-600 dark:bg-slate-900 dark:text-white"
+                      >
+                        <option value="Pago">Pago</option>
+                        <option value="Atraso">Atraso</option>
+                        <option value="Pendente">Pendente</option>
+                        <option value="Cancelado">Cancelado</option>
+                      </select>
+                    </div>
+
+                    {bulkStatus === 'Pago' && (
+                      <>
+                        <div>
+                          <Label htmlFor="outsideBulkPaidDate" className="text-xs">Data do pagamento</Label>
+                          <Input
+                            id="outsideBulkPaidDate"
+                            type="date"
+                            value={bulkPaidDate}
+                            onChange={event => {
+                              setBulkPaidDate(event.target.value);
+                              setBulkCompetence(calculateCompetenceMonth(event.target.value));
+                            }}
+                            className="mt-1 bg-white dark:bg-slate-900"
+                          />
+                        </div>
+                        <div>
+                          <Label htmlFor="outsideBulkCompetence" className="text-xs">Competência</Label>
+                          <Input
+                            id="outsideBulkCompetence"
+                            type="month"
+                            value={bulkCompetence}
+                            onChange={event => setBulkCompetence(event.target.value)}
+                            className="mt-1 bg-white dark:bg-slate-900"
+                          />
+                        </div>
+                      </>
+                    )}
+
+                    <Button
+                      type="button"
+                      onClick={handleApplyBulkStatus}
+                      disabled={isApplyingBulk || selectedOutsideRows.length === 0}
+                      className="bg-indigo-600 hover:bg-indigo-700"
+                    >
+                      {isApplyingBulk ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <ListChecks className="mr-2 h-4 w-4" />}
+                      {isApplyingBulk ? 'Aplicando...' : `Aplicar em ${selectedOutsideRows.length}`}
+                    </Button>
+                  </div>
+
+                  {bulkStatus === 'Pago' && bulkCompetence && (
+                    <p className="text-[11px] text-gray-500 dark:text-slate-400">
+                      As parcelas marcadas como pagas aqui serão registradas na competência{' '}
+                      <strong>{formatCompetenceLabel(bulkCompetence)}</strong>.
+                    </p>
+                  )}
 
                   <div className="relative">
                     <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-gray-400" />
@@ -373,9 +525,18 @@ const ImportCommissionPaymentsModal = ({
                   </div>
 
                   <div className="overflow-x-auto rounded-xl border border-gray-200 dark:border-slate-700">
-                    <table className="w-full min-w-[900px] text-xs">
+                    <table className="w-full min-w-[940px] text-xs">
                       <thead className="bg-gray-50 text-left uppercase tracking-wide text-gray-500 dark:bg-slate-700 dark:text-gray-300">
                         <tr>
+                          <th className="px-3 py-2">
+                            <input
+                              type="checkbox"
+                              checked={visibleOutsideRows.length > 0 && visibleOutsideRows.every(({ commission, installmentNumber }) => selectedOutside.includes(outsideRowKey(commission, installmentNumber)))}
+                              onChange={toggleAllVisibleOutside}
+                              title="Selecionar as parcelas visíveis"
+                              className="h-3.5 w-3.5 cursor-pointer accent-indigo-600"
+                            />
+                          </th>
                           <th className="px-3 py-2">Grupo</th>
                           <th className="px-3 py-2">Cota</th>
                           <th className="px-3 py-2">Parcela</th>
@@ -387,31 +548,42 @@ const ImportCommissionPaymentsModal = ({
                       <tbody className="divide-y divide-gray-100 dark:divide-slate-700">
                         {filteredOutsideRows.length === 0 ? (
                           <tr>
-                            <td colSpan={6} className="px-3 py-6 text-center text-gray-500 dark:text-slate-400">
+                            <td colSpan={7} className="px-3 py-6 text-center text-gray-500 dark:text-slate-400">
                               {outsideRows.length === 0
                                 ? 'Todas as parcelas pendentes do sistema estão no relatório.'
                                 : 'Nenhuma parcela encontrada para o filtro informado.'}
                             </td>
                           </tr>
                         ) : (
-                          filteredOutsideRows.slice(0, OUTSIDE_ROWS_LIMIT).map(({ commission, installmentNumber, status }) => (
-                            <tr key={`${commission.db_id || commission.id}-${installmentNumber}`} className="hover:bg-gray-50 dark:hover:bg-slate-700/40">
-                              <td className="px-3 py-2 font-mono">{commission.group || 'N/A'}</td>
-                              <td className="px-3 py-2 font-mono font-semibold">{commission.quota || 'N/A'}</td>
-                              <td className="px-3 py-2 font-mono">{installmentNumber}</td>
-                              <td className="px-3 py-2">
-                                <div className="max-w-[240px] truncate" title={commission.clientName}>{commission.clientName || 'Sem cliente'}</div>
-                              </td>
-                              <td className="px-3 py-2">
-                                <div className="max-w-[180px] truncate" title={commission.consultant}>{commission.consultant || 'Sem consultor'}</div>
-                              </td>
-                              <td className="px-3 py-2">
-                                <span className={`inline-flex rounded-full px-2 py-0.5 font-semibold ${status === 'Atraso' ? 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300' : 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-300'}`}>
-                                  {status}
-                                </span>
-                              </td>
-                            </tr>
-                          ))
+                          visibleOutsideRows.map(({ commission, installmentNumber, status }) => {
+                            const key = outsideRowKey(commission, installmentNumber);
+                            return (
+                              <tr key={key} className="hover:bg-gray-50 dark:hover:bg-slate-700/40">
+                                <td className="px-3 py-2">
+                                  <input
+                                    type="checkbox"
+                                    checked={selectedOutside.includes(key)}
+                                    onChange={() => toggleOutsideRow(commission, installmentNumber)}
+                                    className="h-3.5 w-3.5 cursor-pointer accent-indigo-600"
+                                  />
+                                </td>
+                                <td className="px-3 py-2 font-mono">{commission.group || 'N/A'}</td>
+                                <td className="px-3 py-2 font-mono font-semibold">{commission.quota || 'N/A'}</td>
+                                <td className="px-3 py-2 font-mono">{installmentNumber}</td>
+                                <td className="px-3 py-2">
+                                  <div className="max-w-[240px] truncate" title={commission.clientName}>{commission.clientName || 'Sem cliente'}</div>
+                                </td>
+                                <td className="px-3 py-2">
+                                  <div className="max-w-[180px] truncate" title={commission.consultant}>{commission.consultant || 'Sem consultor'}</div>
+                                </td>
+                                <td className="px-3 py-2">
+                                  <span className={`inline-flex rounded-full px-2 py-0.5 font-semibold ${status === 'Atraso' ? 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300' : 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-300'}`}>
+                                    {status}
+                                  </span>
+                                </td>
+                              </tr>
+                            );
+                          })
                         )}
                       </tbody>
                     </table>
@@ -422,6 +594,7 @@ const ImportCommissionPaymentsModal = ({
                       {filteredOutsideRows.length > OUTSIDE_ROWS_LIMIT
                         ? `Mostrando ${OUTSIDE_ROWS_LIMIT} de ${filteredOutsideRows.length} parcela(s). Use a busca para refinar.`
                         : `Mostrando ${filteredOutsideRows.length} de ${outsideRows.length} parcela(s) fora do relatório.`}
+                      {selectedOutsideRows.length > 0 && ` • ${selectedOutsideRows.length} selecionada(s)`}
                     </p>
                   )}
                 </>
@@ -436,7 +609,7 @@ const ImportCommissionPaymentsModal = ({
               ? 'A prévia só aparece depois que você selecionar o relatório.'
               : activeView === 'report'
                 ? `${readyRows.length} parcela(s) serão marcadas como pagas.`
-                : `${outsideRows.length} parcela(s) pendente(s) ficam fora do relatório e não serão alteradas.`}
+                : `${selectedOutsideRows.length} de ${outsideRows.length} parcela(s) selecionada(s) para ajuste manual.`}
           </p>
           <div className="flex items-center gap-2">
             <Button type="button" variant="outline" onClick={handleClose} disabled={isImporting}>

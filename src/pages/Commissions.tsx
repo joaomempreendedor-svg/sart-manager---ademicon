@@ -152,6 +152,7 @@ export const Commissions = () => {
     updateBlackFridayCondition,
     updateInstallmentStatus,
     markInstallmentsAsPaid,
+    setInstallmentsStatus,
     cutoffPeriods,
     addCutoffPeriod,
     updateCutoffPeriod,
@@ -2585,6 +2586,8 @@ export const Commissions = () => {
             })),
           );
         }}
+        onSetStatus={setInstallmentsStatus}
+        calculateCompetenceMonth={calculateCompetenceMonth}
       />
 
       {isQuickPayModalOpen && quickPayCommission && (

@@ -1405,6 +1405,73 @@ const updateProcess = useCallback(async (id: string, updates: Partial<Process>, 
     return secretariaItems.some(item => progress[item.id] && !progress[item.id].completed);
   }, [checklistStructure]);
 
+  /**
+   * Aplica status em várias parcelas de uma vez, agrupando por comissão para
+   * gravar tudo em uma única atualização por venda.
+   * Quando o status é "Pago", a competência informada tem prioridade; se não
+   * houver, é calculada pela data de pagamento (mesma regra do Quick Pay).
+   */
+  const applyInstallmentStatusUpdates = useCallback(
+    async (
+      updates: Array<{
+        commissionId: string;
+        installmentNumber: number;
+        status: InstallmentStatus;
+        paidDate?: string;
+        competenceMonth?: string;
+      }>,
+    ) => {
+      if (!updates.length) return;
+
+      const grouped = new Map<string, typeof updates>();
+      updates.forEach(update => {
+        const list = grouped.get(update.commissionId) || [];
+        list.push(update);
+        grouped.set(update.commissionId, list);
+      });
+
+      const updatedCommissions: Commission[] = [];
+      for (const [commissionId, installments] of grouped) {
+        const current = commissions.find(c => c.db_id === commissionId);
+        if (!current) continue;
+
+        const details = { ...(current.installmentDetails || {}) };
+        installments.forEach(({ installmentNumber, status, paidDate, competenceMonth }) => {
+          const key = installmentNumber.toString();
+          const prev = details[key] || { status: 'Pendente' as InstallmentStatus };
+
+          if (status === 'Pago') {
+            const effectiveDate = paidDate || new Date().toISOString().split('T')[0];
+            details[key] = {
+              ...prev,
+              status: 'Pago',
+              paidDate: effectiveDate,
+              competenceMonth: competenceMonth || calculateCompetenceMonth(effectiveDate),
+            };
+          } else {
+            details[key] = { status };
+          }
+        });
+
+        const updatedCommission: Commission = {
+          ...current,
+          installmentDetails: details,
+          status: getOverallStatus(details),
+        };
+        const { db_id, criado_em, ...dataToSave } = updatedCommission as any;
+        const { error } = await supabase.from('commissions').update({ data: dataToSave }).eq('id', commissionId);
+        if (error) throw error;
+        updatedCommissions.push(updatedCommission);
+      }
+
+      if (updatedCommissions.length > 0) {
+        const updatedById = new Map(updatedCommissions.map(c => [c.db_id!, c]));
+        setCommissions(prev => prev.map(c => updatedById.get(c.db_id!) ?? c));
+      }
+    },
+    [commissions, calculateCompetenceMonth],
+  );
+
   const value: AppContextType = useMemo(() => ({
     isDataLoading, candidates, teamMembers, commissions, blackFridayCondition, updateBlackFridayCondition, walletClients, teamStructures, supportMaterials, cutoffPeriods, onboardingSessions, onboardingTemplateVideos,
     checklistStructure, setChecklistStructure, consultantGoalsStructure, interviewStructure, templates, hiringOrigins, salesOrigins, interviewers, pvs,
@@ -1565,52 +1632,11 @@ const updateProcess = useCallback(async (id: string, updates: Partial<Process>, 
       setCommissions(prev => prev.map(c => (c.db_id === commissionDbId ? { ...updatedCommission } : c)));
       toast.success(`Parcela ${installmentNumber} marcada como ${newStatus}.`);
     },
-    markInstallmentsAsPaid: async payments => {
-      if (!payments.length) return;
-
-      // Agrupa por comissão para que várias parcelas da mesma venda sejam gravadas
-      // em uma única atualização, sem uma sobrescrever a outra.
-      const grouped = new Map<string, Array<{ installmentNumber: number; paidDate?: string }>>();
-      payments.forEach(payment => {
-        const list = grouped.get(payment.commissionId) || [];
-        list.push({ installmentNumber: payment.installmentNumber, paidDate: payment.paidDate });
-        grouped.set(payment.commissionId, list);
-      });
-
-      const updatedCommissions: Commission[] = [];
-      for (const [commissionId, installments] of grouped) {
-        const current = commissions.find(c => c.db_id === commissionId);
-        if (!current) continue;
-
-        const details = { ...(current.installmentDetails || {}) };
-        installments.forEach(({ installmentNumber, paidDate }) => {
-          const key = installmentNumber.toString();
-          const prev = details[key] || { status: 'Pendente' as InstallmentStatus };
-          const effectiveDate = paidDate || new Date().toISOString().split('T')[0];
-          details[key] = {
-            ...prev,
-            status: 'Pago',
-            paidDate: effectiveDate,
-            competenceMonth: calculateCompetenceMonth(effectiveDate),
-          };
-        });
-
-        const updatedCommission: Commission = {
-          ...current,
-          installmentDetails: details,
-          status: getOverallStatus(details),
-        };
-        const { db_id, criado_em, ...dataToSave } = updatedCommission as any;
-        const { error } = await supabase.from('commissions').update({ data: dataToSave }).eq('id', commissionId);
-        if (error) throw error;
-        updatedCommissions.push(updatedCommission);
-      }
-
-      if (updatedCommissions.length > 0) {
-        const updatedById = new Map(updatedCommissions.map(c => [c.db_id!, c]));
-        setCommissions(prev => prev.map(c => updatedById.get(c.db_id!) ?? c));
-      }
-    },
+    markInstallmentsAsPaid: async payments =>
+      applyInstallmentStatusUpdates(
+        payments.map(payment => ({ ...payment, status: 'Pago' as InstallmentStatus })),
+      ),
+    setInstallmentsStatus: applyInstallmentStatusUpdates,
     addCutoffPeriod, updateCutoffPeriod, deleteCutoffPeriod,
     addOnlineOnboardingSession, deleteOnlineOnboardingSession, addVideoToTemplate, deleteVideoFromTemplate,
     addCrmPipeline: async (name: string) => {
@@ -1713,6 +1739,7 @@ const updateProcess = useCallback(async (id: string, updates: Partial<Process>, 
     addContrato, deleteContrato,
     addHiringPipelineColumn, updateHiringPipelineColumn, deleteHiringPipelineColumn, moveHiringPipelineColumn,
     resetHiringPipelineColumnsToDefault,
+    applyInstallmentStatusUpdates,
   ]);
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

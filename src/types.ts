@@ -833,6 +833,7 @@ export interface AppContextType {
   deleteCommission: (id: string) => Promise<void>;
   updateInstallmentStatus: (commissionId: string, installmentNumber: number, newStatus: InstallmentStatus, paidDate?: string, saleType?: 'Imóvel' | 'Veículo') => Promise<void>;
   markInstallmentsAsPaid: (payments: Array<{ commissionId: string; installmentNumber: number; paidDate?: string }>) => Promise<void>;
+  setInstallmentsStatus: (updates: Array<{ commissionId: string; installmentNumber: number; status: InstallmentStatus; paidDate?: string; competenceMonth?: string }>) => Promise<void>;
   addCutoffPeriod: (period: Omit<CutoffPeriod, 'id' | 'db_id'>) => Promise<void>;
   updateCutoffPeriod: (id: string, updates: Partial<CutoffPeriod>) => Promise<void>;
   deleteCutoffPeriod: (id: string) => Promise<void>;
