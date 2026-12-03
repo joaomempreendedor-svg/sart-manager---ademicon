@@ -174,6 +174,7 @@ export const Commissions = () => {
   const [filterAngel, setFilterAngel] = useState<string[]>([]);
   const [filterPV, setFilterPV] = useState<string[]>([]);
   const [filterStatus, setFilterStatus] = useState<string[]>([]);
+  const [filterNoPaymentCompetence, setFilterNoPaymentCompetence] = useState('');
   const [onlyMissingInfo, setOnlyMissingInfo] = useState(false);
   const [onlyBlackFriday, setOnlyBlackFriday] = useState(false);
   const [selectedCommissionIds, setSelectedCommissionIds] = useState<string[]>([]);
@@ -858,6 +859,7 @@ export const Commissions = () => {
     setFilterAngel([]);
     setFilterPV([]);
     setFilterStatus([]);
+    setFilterNoPaymentCompetence('');
     setOnlyMissingInfo(false);
     setOnlyBlackFriday(false);
     setSearchTerm('');
@@ -917,9 +919,19 @@ export const Commissions = () => {
       const matchesPV = filterPV.length === 0 || filterPV.includes(getCommissionPointOfSale(c));
       const matchesStatus = filterStatus.length === 0 || filterStatus.includes(overallStatus);
 
-      return matchesSearch && matchesStart && matchesEnd && matchesConsultant && matchesAngel && matchesPV && matchesStatus;
+      // Comissões que ainda têm parcela pendente e nenhum pagamento registrado
+      // na competência selecionada — ou seja, ficaram sem atualização naquele mês.
+      let matchesNoPaymentCompetence = true;
+      if (filterNoPaymentCompetence) {
+        const details = Object.values(c.installmentDetails || {});
+        const hasPendingInstallment = details.some(info => info.status !== 'Pago' && info.status !== 'Cancelado');
+        const hasPaymentInCompetence = details.some(info => info.status === 'Pago' && info.competenceMonth === filterNoPaymentCompetence);
+        matchesNoPaymentCompetence = hasPendingInstallment && !hasPaymentInCompetence;
+      }
+
+      return matchesSearch && matchesStart && matchesEnd && matchesConsultant && matchesAngel && matchesPV && matchesStatus && matchesNoPaymentCompetence;
     }).sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
-  }, [commissions, searchTerm, filterStartDate, filterEndDate, filterConsultant, filterAngel, filterPV, filterStatus, isAngelMode, onlyMissingInfo, onlyBlackFriday]);
+  }, [commissions, searchTerm, filterStartDate, filterEndDate, filterConsultant, filterAngel, filterPV, filterStatus, filterNoPaymentCompetence, isAngelMode, onlyMissingInfo, onlyBlackFriday]);
 
   const allHistorySelected = filteredHistory.length > 0 && filteredHistory.every(c => selectedCommissionIds.includes(getCommissionKey(c)));
 
@@ -1867,7 +1879,7 @@ export const Commissions = () => {
                     <XCircle className="w-3 h-3 mr-1" />Limpar seleção
                   </button>
                 )}
-                {(filterStartDate || filterEndDate || filterConsultant.length > 0 || filterAngel.length > 0 || filterPV.length > 0 || filterStatus.length > 0 || onlyMissingInfo || onlyBlackFriday || searchTerm) && (<button onClick={clearFilters} className="text-xs flex items-center text-red-500 hover:text-red-700 transition"><XCircle className="w-3 h-3 mr-1" />Limpar Filtros</button>)}
+                {(filterStartDate || filterEndDate || filterConsultant.length > 0 || filterAngel.length > 0 || filterPV.length > 0 || filterStatus.length > 0 || filterNoPaymentCompetence || onlyMissingInfo || onlyBlackFriday || searchTerm) && (<button onClick={clearFilters} className="text-xs flex items-center text-red-500 hover:text-red-700 transition"><XCircle className="w-3 h-3 mr-1" />Limpar Filtros</button>)}
               </div>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
@@ -1914,6 +1926,20 @@ export const Commissions = () => {
                   onSelectionChange={setFilterStatus}
                   placeholder="Todos"
                 />
+              </div>
+              <div className="col-span-1">
+                <label className="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-2">Sem pagamento na competência</label>
+                <input
+                  type="month"
+                  className="w-full border border-gray-300 dark:border-slate-600 rounded-lg p-2.5 text-sm bg-gray-50 dark:bg-slate-700 text-gray-900 dark:text-white focus:ring-brand-500 focus:border-brand-500"
+                  value={filterNoPaymentCompetence}
+                  onChange={e => setFilterNoPaymentCompetence(e.target.value)}
+                />
+                <p className="mt-1 text-[11px] text-gray-500 dark:text-gray-400">
+                  {filterNoPaymentCompetence
+                    ? 'Comissões com parcela pendente e nenhum pagamento nessa competência.'
+                    : 'Filtra quem ficou sem atualização no mês escolhido.'}
+                </p>
               </div>
             </div>
           </div>
