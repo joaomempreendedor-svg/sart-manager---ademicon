@@ -24,6 +24,7 @@ import {
   TrendingUp,
   UserRound,
   Users,
+  X,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { Link } from 'react-router-dom';
@@ -540,6 +541,7 @@ export const TeamInfoCenter = () => {
   const [candidateTeamFilter, setCandidateTeamFilter] = useState<'ALL' | 'UNASSIGNED' | string>('ALL');
   const [expandedCandidateId, setExpandedCandidateId] = useState<string | null>(null);
   const [savingCandidateTeamId, setSavingCandidateTeamId] = useState<string | null>(null);
+  const [selectedTeamCard, setSelectedTeamCard] = useState<string | null>(null);
 
   const canEdit = user?.role === 'GESTOR' || user?.role === 'ADMIN';
 
@@ -812,6 +814,53 @@ export const TeamInfoCenter = () => {
     unassigned: candidateTeamCounts.unassigned,
     authorized: candidateHistory.filter(candidate => candidate.status === 'Autorizado' || !!candidate.authorizedDate).length,
   }), [candidateHistory, candidateTeamCounts]);
+
+  const selectedTeamOption = selectedTeamCard && selectedTeamCard !== 'UNASSIGNED'
+    ? candidateTeamOptions.find(option => normalizeTeamKey(option.name) === normalizeTeamKey(selectedTeamCard))
+    : null;
+
+  const selectedTeamStructure = selectedTeamOption
+    ? teamStructures.find(team => normalizeTeamKey(team.name) === normalizeTeamKey(selectedTeamOption.name)) || null
+    : null;
+
+  const selectedTeamMembers = useMemo(
+    () => {
+      if (!selectedTeamStructure) return [];
+      return teamMembers
+        .filter(member => selectedTeamStructure.memberIds.includes(member.id) || selectedTeamStructure.leaderId === member.id)
+        .sort((a, b) => {
+          if (a.id === selectedTeamStructure.leaderId) return -1;
+          if (b.id === selectedTeamStructure.leaderId) return 1;
+          return a.name.localeCompare(b.name, 'pt-BR');
+        });
+    },
+    [selectedTeamStructure, teamMembers],
+  );
+
+  const selectedTeamCandidates = useMemo(() => {
+    if (!selectedTeamCard) return [];
+    if (selectedTeamCard === 'UNASSIGNED') {
+      return candidateHistory.filter(candidate => !getCandidateEnteredTeamName(candidate));
+    }
+    return candidateHistory.filter(
+      candidate => normalizeTeamKey(getCandidateEnteredTeamName(candidate)) === normalizeTeamKey(selectedTeamCard),
+    );
+  }, [selectedTeamCard, candidateHistory]);
+
+  const handleTeamCardClick = (teamKey: string) => {
+    if (selectedTeamCard === teamKey) {
+      setSelectedTeamCard(null);
+      setCandidateTeamFilter('ALL');
+      return;
+    }
+    setSelectedTeamCard(teamKey);
+    setCandidateTeamFilter(teamKey);
+  };
+
+  const handleCandidateTeamFilterChange = (value: string) => {
+    setCandidateTeamFilter(value);
+    setSelectedTeamCard(value === 'ALL' ? null : value);
+  };
 
   const suggestedTeams = ['Equipe Kaio', 'Equipe Israel', 'Equipe João'];
 
@@ -1192,30 +1241,177 @@ export const TeamInfoCenter = () => {
           </div>
 
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
-            <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-800">
+            <button
+              type="button"
+              onClick={() => { setSelectedTeamCard(null); setCandidateTeamFilter('ALL'); }}
+              title="Mostrar todos os candidatos"
+              className="rounded-xl border border-gray-200 bg-white p-4 text-left shadow-sm transition hover:shadow-md focus:outline-none focus:ring-2 focus:ring-brand-500 dark:border-slate-700 dark:bg-slate-800"
+            >
               <p className="text-xs font-medium uppercase text-gray-500 dark:text-gray-400">Total de candidatos</p>
               <p className="mt-2 text-2xl font-bold text-gray-900 dark:text-white">{candidateStats.total}</p>
-            </div>
+            </button>
             <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-800">
               <p className="text-xs font-medium uppercase text-gray-500 dark:text-gray-400">Autorizados</p>
               <p className="mt-2 text-2xl font-bold text-gray-900 dark:text-white">{candidateStats.authorized}</p>
             </div>
-            <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 shadow-sm dark:border-amber-900/40 dark:bg-amber-900/10">
+            <button
+              type="button"
+              onClick={() => handleTeamCardClick('UNASSIGNED')}
+              title="Clique para ver os candidatos sem equipe definida"
+              aria-pressed={selectedTeamCard === 'UNASSIGNED'}
+              className={`rounded-xl border p-4 text-left shadow-sm transition hover:shadow-md focus:outline-none focus:ring-2 focus:ring-brand-500 dark:bg-amber-900/10 ${
+                selectedTeamCard === 'UNASSIGNED'
+                  ? 'border-amber-400 ring-2 ring-amber-400 dark:border-amber-500 dark:ring-amber-500'
+                  : 'border-amber-200 bg-amber-50 dark:border-amber-900/40'
+              }`}
+            >
               <p className="text-xs font-medium uppercase text-amber-600 dark:text-amber-300">Sem equipe definida</p>
               <p className="mt-2 text-2xl font-bold text-amber-700 dark:text-amber-200">{candidateStats.unassigned}</p>
-            </div>
-            {candidateTeamOptions.map(option => (
-              <div key={option.name} className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-800">
-                <p className="flex items-center gap-1.5 text-xs font-medium uppercase text-gray-500 dark:text-gray-400">
-                  <span className={`h-2.5 w-2.5 rounded-full ${getEnteredTeamDotClass(option.name)}`} />
-                  {option.name}
-                </p>
-                <p className="mt-2 text-2xl font-bold text-gray-900 dark:text-white">
-                  {candidateTeamCounts.counts.get(normalizeTeamKey(option.name)) || 0}
-                </p>
-              </div>
-            ))}
+              <p className="mt-1 text-[11px] text-amber-600/80 dark:text-amber-300/80">Clique para ver os candidatos</p>
+            </button>
+            {candidateTeamOptions.map(option => {
+              const isSelected = selectedTeamCard !== null && normalizeTeamKey(selectedTeamCard) === normalizeTeamKey(option.name);
+              return (
+                <button
+                  key={option.name}
+                  type="button"
+                  onClick={() => handleTeamCardClick(option.name)}
+                  title={`Clique para ver os membros da ${option.name}`}
+                  aria-pressed={isSelected}
+                  className={`rounded-xl border bg-white p-4 text-left shadow-sm transition hover:shadow-md focus:outline-none focus:ring-2 focus:ring-brand-500 dark:bg-slate-800 ${
+                    isSelected
+                      ? 'border-brand-500 ring-2 ring-brand-500 dark:border-brand-400 dark:ring-brand-400'
+                      : 'border-gray-200 dark:border-slate-700'
+                  }`}
+                >
+                  <p className="flex items-center gap-1.5 text-xs font-medium uppercase text-gray-500 dark:text-gray-400">
+                    <span className={`h-2.5 w-2.5 rounded-full ${getEnteredTeamDotClass(option.name)}`} />
+                    {option.name}
+                  </p>
+                  <p className="mt-2 text-2xl font-bold text-gray-900 dark:text-white">
+                    {candidateTeamCounts.counts.get(normalizeTeamKey(option.name)) || 0}
+                  </p>
+                  <p className="mt-1 text-[11px] text-gray-400">Clique para ver os membros</p>
+                </button>
+              );
+            })}
           </div>
+
+          {selectedTeamCard && (
+            <div className="rounded-xl border border-brand-200 bg-white p-5 shadow-sm dark:border-brand-900/40 dark:bg-slate-800">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h3 className="flex items-center gap-2 text-base font-bold text-gray-900 dark:text-white">
+                    {selectedTeamCard !== 'UNASSIGNED' && (
+                      <span className={`h-3 w-3 rounded-full ${getEnteredTeamDotClass(selectedTeamOption?.name || selectedTeamCard)}`} />
+                    )}
+                    {selectedTeamCard === 'UNASSIGNED'
+                      ? 'Candidatos sem equipe definida'
+                      : selectedTeamOption?.name || selectedTeamCard}
+                  </h3>
+                  <p className="mt-0.5 text-sm text-gray-500 dark:text-gray-400">
+                    {selectedTeamCandidates.length} candidato{selectedTeamCandidates.length === 1 ? '' : 's'} nesta equipe
+                    {selectedTeamCard !== 'UNASSIGNED' && (
+                      <> · {selectedTeamMembers.length} membro{selectedTeamMembers.length === 1 ? '' : 's'} da equipe</>
+                    )}
+                  </p>
+                </div>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  onClick={() => { setSelectedTeamCard(null); setCandidateTeamFilter('ALL'); }}
+                  title="Fechar"
+                >
+                  <X className="h-4 w-4" />
+                </Button>
+              </div>
+
+              <div className={`mt-4 grid gap-6 ${selectedTeamCard === 'UNASSIGNED' ? '' : 'lg:grid-cols-2'}`}>
+                {selectedTeamCard !== 'UNASSIGNED' && (
+                  <div>
+                    <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-gray-400">
+                      Membros da equipe ({selectedTeamMembers.length})
+                    </p>
+                    {selectedTeamStructure ? (
+                      selectedTeamMembers.length > 0 ? (
+                        <div className="flex flex-wrap gap-1.5">
+                          {selectedTeamMembers.map(member => {
+                            const level = getLevel(member);
+                            const isLeader = selectedTeamStructure.leaderId === member.id;
+                            return (
+                              <span
+                                key={member.id}
+                                className={`inline-flex items-center gap-1.5 rounded-full px-2 py-1 text-[11px] font-semibold ${LEVEL_CHIP_CLASSES[level]}`}
+                                title={`${member.name} — ${LEVEL_LABELS[level]}${member.isActive === false ? ' (Inativo)' : ''}`}
+                              >
+                                <span className="flex h-4 w-4 items-center justify-center rounded-full bg-white/60 text-[8px] font-black">
+                                  {getInitials(member.name)}
+                                </span>
+                                {member.name}
+                                {isLeader && <span className="text-[9px] font-bold">· Líder</span>}
+                                {member.isActive === false && <span className="text-[9px] font-bold text-red-500">· Inativo</span>}
+                              </span>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <p className="text-sm text-gray-500 dark:text-gray-400">Nenhum membro vinculado a esta equipe ainda.</p>
+                      )
+                    ) : (
+                      <p className="text-sm text-gray-500 dark:text-gray-400">
+                        Nenhuma equipe com este nome foi criada na aba Estrutura. Crie-a lá para vincular
+                        o líder e os membros desta equipe.
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                <div>
+                  <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-gray-400">
+                    Candidatos que entraram ({selectedTeamCandidates.length})
+                  </p>
+                  {selectedTeamCandidates.length === 0 ? (
+                    <p className="text-sm text-gray-500 dark:text-gray-400">
+                      {selectedTeamCard === 'UNASSIGNED'
+                        ? 'Todos os candidatos já têm uma equipe definida.'
+                        : 'Nenhum candidato entrou nesta equipe ainda.'}
+                    </p>
+                  ) : (
+                    <ul className="max-h-72 space-y-2 overflow-y-auto pr-1">
+                      {selectedTeamCandidates.map(candidate => (
+                        <li
+                          key={candidate.id}
+                          className="flex items-center justify-between gap-3 rounded-lg border border-gray-100 bg-gray-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-900/50"
+                        >
+                          <div className="flex min-w-0 items-center gap-2.5">
+                            <span className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-brand-100 text-[11px] font-bold text-brand-700 dark:bg-brand-900/30 dark:text-brand-300">
+                              {getInitials(candidate.name)}
+                            </span>
+                            <div className="min-w-0">
+                              <p className="truncate text-sm font-semibold text-gray-800 dark:text-gray-100">{candidate.name}</p>
+                              <p className="text-xs text-gray-400">
+                                {getHiringStageLabel(getCandidateStageKey(candidate))}
+                                {' · '}Entrou em {formatCandidateDate(candidate.enteredTeamAt || candidate.createdAt)}
+                              </p>
+                            </div>
+                          </div>
+                          {canEdit && (
+                            <Link
+                              to={`/gestor/candidate/${candidate.id}`}
+                              className="inline-flex flex-shrink-0 items-center gap-1 text-xs font-semibold text-brand-600 hover:text-brand-700 dark:text-brand-300"
+                            >
+                              <ExternalLink className="h-3.5 w-3.5" />
+                              Abrir ficha
+                            </Link>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
 
           <div className="flex flex-col gap-3 sm:flex-row">
             <div className="relative flex-1">
@@ -1229,7 +1425,7 @@ export const TeamInfoCenter = () => {
             </div>
             <select
               value={candidateTeamFilter}
-              onChange={event => setCandidateTeamFilter(event.target.value)}
+              onChange={event => handleCandidateTeamFilterChange(event.target.value)}
               className="h-10 w-full rounded-md border border-gray-300 bg-white px-3 text-sm dark:border-slate-600 dark:bg-slate-900 dark:text-white sm:w-64"
               aria-label="Filtrar por equipe"
             >
@@ -1257,7 +1453,7 @@ export const TeamInfoCenter = () => {
                 variant="outline"
                 size="sm"
                 className="mt-4"
-                onClick={() => { setCandidateSearchTerm(''); setCandidateTeamFilter('ALL'); }}
+                onClick={() => { setCandidateSearchTerm(''); setCandidateTeamFilter('ALL'); setSelectedTeamCard(null); }}
               >
                 Limpar filtros
               </Button>
