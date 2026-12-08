@@ -8,6 +8,7 @@ import { CommunicationTemplate, InterviewScores } from '@/types';
 import { MessageViewerModal } from '@/components/MessageViewerModal';
 import { WithdrawalReasonModal, WithdrawalReasonSelection } from '@/components/gestor/WithdrawalReasonModal';
 import { buildCandidateStageUpdates, getCandidateStageKey, getHiringStageLabel, normalizeHiringPipelineColumns } from '@/lib/hiringPipeline';
+import { buildEnteredTeamUpdate, getCandidateTeamOptions } from '@/lib/candidateTeam';
 
 import {
   Select,
@@ -52,6 +53,7 @@ export const CandidateDetail = () => {
     consultantGoalsStructure,
     interviewStructure,
     teamMembers,
+    teamStructures,
     hiringPipelineColumns,
   } = useApp();
 
@@ -80,6 +82,11 @@ export const CandidateDetail = () => {
   const [responsibleUserId, setResponsibleUserId] = useState<string>(candidate?.responsibleUserId || '');
   const [isUpdatingResponsible, setIsUpdatingResponsible] = useState(false);
 
+  const [enteredTeamName, setEnteredTeamName] = useState<string>(candidate?.enteredTeamName || '');
+  const [isUpdatingEnteredTeam, setIsUpdatingEnteredTeam] = useState(false);
+
+  const enteredTeamOptions = useMemo(() => getCandidateTeamOptions(teamStructures), [teamStructures]);
+
   const responsibleMembers = useMemo(() => {
     return teamMembers.filter((m) => m.isActive && (m.roles.includes('GESTOR') || m.roles.includes('SUPERVISOR')));
   }, [teamMembers]);
@@ -93,6 +100,7 @@ export const CandidateDetail = () => {
       setScores(JSON.parse(JSON.stringify(candidate.interviewScores)));
       setCheckedQuestions(JSON.parse(JSON.stringify(candidate.checkedQuestions || {})));
       setResponsibleUserId(candidate.responsibleUserId || '');
+      setEnteredTeamName(candidate.enteredTeamName || '');
     }
   }, [candidate]);
 
@@ -195,6 +203,23 @@ export const CandidateDetail = () => {
       alert(`Erro ao salvar avaliação: ${error.message}`);
     } finally {
       setIsSaving(false);
+    }
+  };
+
+  const handleUpdateEnteredTeam = async (newTeamName: string) => {
+    setIsUpdatingEnteredTeam(true);
+    try {
+      await updateCandidate(candidate.id, buildEnteredTeamUpdate(newTeamName, teamStructures));
+      setEnteredTeamName(newTeamName);
+      alert(
+        newTeamName
+          ? `${candidate.name} entrou na ${newTeamName}!`
+          : 'Equipe do candidato removida.',
+      );
+    } catch (error: any) {
+      alert(`Erro ao atualizar a equipe: ${error.message}`);
+    } finally {
+      setIsUpdatingEnteredTeam(false);
     }
   };
 
@@ -320,6 +345,34 @@ export const CandidateDetail = () => {
                   </Select>
                   {isUpdatingResponsible && <Loader2 className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 animate-spin text-brand-500" />}
                 </div>
+              </div>
+
+              <div className="mt-4 w-full">
+                <label htmlFor="candidate-entered-team" className="block text-xs text-gray-500 dark:text-gray-400 font-medium uppercase mb-1">Equipe que entrou</label>
+                <div className="relative">
+                  <Users className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+                  <select
+                    id="candidate-entered-team"
+                    value={enteredTeamName}
+                    onChange={(e) => handleUpdateEnteredTeam(e.target.value)}
+                    disabled={isUpdatingEnteredTeam}
+                    className="block w-full pl-10 pr-10 py-2 text-base border-gray-300 dark:border-slate-600 dark:bg-slate-700 dark:text-white focus:outline-none focus:ring-brand-500 focus:border-brand-500 sm:text-sm rounded-md border"
+                  >
+                    <option value="">Selecione a equipe</option>
+                    {enteredTeamName && !enteredTeamOptions.some((option) => option.name === enteredTeamName) && (
+                      <option value={enteredTeamName}>{enteredTeamName}</option>
+                    )}
+                    {enteredTeamOptions.map((option) => (
+                      <option key={option.name} value={option.name}>{option.name}</option>
+                    ))}
+                  </select>
+                  {isUpdatingEnteredTeam && <Loader2 className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 animate-spin text-brand-500" />}
+                </div>
+                {enteredTeamName && candidate.enteredTeamAt && (
+                  <p className="mt-1 text-right text-xs text-gray-400">
+                    Definida em {new Date(candidate.enteredTeamAt).toLocaleDateString('pt-BR')}
+                  </p>
+                )}
               </div>
             </div>
           </div>

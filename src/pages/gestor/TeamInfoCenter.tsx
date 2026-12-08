@@ -5,8 +5,11 @@ import {
   BellOff,
   Cake,
   Check,
+  ChevronDown,
   CircleDollarSign,
   Crown,
+  ExternalLink,
+  History,
   Loader2,
   Mail,
   MapPin,
@@ -23,6 +26,7 @@ import {
   Users,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { Link } from 'react-router-dom';
 
 import { Button } from '@/components/ui/button';
 import {
@@ -39,6 +43,12 @@ import { Textarea } from '@/components/ui/textarea';
 import { JOAO_GESTOR_AUTH_ID, useApp } from '@/context/AppContext';
 import { useAuth } from '@/context/AuthContext';
 import { TeamConfig } from '@/pages/TeamConfig';
+import {
+  buildEnteredTeamUpdate,
+  getCandidateEnteredTeamName,
+  getCandidateTeamOptions,
+} from '@/lib/candidateTeam';
+import { buildCandidateTimeline, getCandidateStageKey, getHiringStageLabel } from '@/lib/hiringPipeline';
 import { normalizeImportKey } from '@/lib/commissionImport';
 import { formatCpf } from '@/utils/authUtils';
 import {
@@ -49,9 +59,9 @@ import {
   HIERARCHY_LEVELS as LEVEL_ORDER,
   HierarchyLevel,
 } from '@/lib/teamMember';
-import { TeamMember, TeamStructure } from '@/types';
+import { Candidate, TeamMember, TeamStructure } from '@/types';
 
-type TabId = 'info' | 'production' | 'structure' | 'admin';
+type TabId = 'info' | 'production' | 'structure' | 'candidates' | 'admin';
 
 const getRoleCounts = (members: TeamMember[]) => ({
   autorizados: members.filter(member => hasRole(member, 'AUTORIZADO')).length,
@@ -95,6 +105,38 @@ const formatMonthLabel = (month: string) => {
   if (!year || !monthNumber) return month;
   const label = new Date(Number(year), Number(monthNumber) - 1, 1).toLocaleString('pt-BR', { month: 'long' });
   return `${label.charAt(0).toUpperCase()}${label.slice(1)}/${year}`;
+};
+
+const formatCandidateDate = (value?: string) => {
+  if (!value) return '—';
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return '—';
+  return parsed.toLocaleDateString('pt-BR');
+};
+
+const formatCandidateDateTime = (value?: string) => {
+  if (!value) return '—';
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return '—';
+  return parsed.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+};
+
+const normalizeTeamKey = (name: string) => name.trim().toLowerCase();
+
+const getEnteredTeamChipClass = (teamName: string) => {
+  const key = normalizeTeamKey(teamName);
+  if (key.includes('kaio')) return 'bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-300';
+  if (key.includes('israel')) return 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300';
+  if (key.includes('joao') || key.includes('joão')) return 'bg-brand-100 text-brand-700 dark:bg-brand-900/30 dark:text-brand-300';
+  return 'bg-slate-100 text-slate-700 dark:bg-slate-700 dark:text-slate-300';
+};
+
+const getEnteredTeamDotClass = (teamName: string) => {
+  const key = normalizeTeamKey(teamName);
+  if (key.includes('kaio')) return 'bg-purple-500';
+  if (key.includes('israel')) return 'bg-emerald-500';
+  if (key.includes('joao') || key.includes('joão')) return 'bg-brand-500';
+  return 'bg-slate-400';
 };
 
 const findMemberByConsultant = (consultant: string, members: TeamMember[]) => {
@@ -474,9 +516,11 @@ export const TeamInfoCenter = () => {
   const { user } = useAuth();
   const {
     teamMembers,
+    candidates,
     commissions,
     teamStructures,
     updateTeamMember,
+    updateCandidate,
     saveTeamStructure,
     deleteTeamStructure,
     isDataLoading,
@@ -492,6 +536,10 @@ export const TeamInfoCenter = () => {
   const [teamDialogOpen, setTeamDialogOpen] = useState(false);
   const [editingTeam, setEditingTeam] = useState<TeamStructure | null>(null);
   const [newTeamName, setNewTeamName] = useState('');
+  const [candidateSearchTerm, setCandidateSearchTerm] = useState('');
+  const [candidateTeamFilter, setCandidateTeamFilter] = useState<'ALL' | 'UNASSIGNED' | string>('ALL');
+  const [expandedCandidateId, setExpandedCandidateId] = useState<string | null>(null);
+  const [savingCandidateTeamId, setSavingCandidateTeamId] = useState<string | null>(null);
 
   const canEdit = user?.role === 'GESTOR' || user?.role === 'ADMIN';
 
@@ -706,6 +754,65 @@ export const TeamInfoCenter = () => {
   const getSegmentPercent = (value: number) =>
     productionTotals.total > 0 ? Math.round((value / productionTotals.total) * 100) : 0;
 
+  const candidateTeamOptions = useMemo(
+    () => getCandidateTeamOptions(teamStructures),
+    [teamStructures],
+  );
+
+  const candidateHistory = useMemo(
+    () => [...candidates].sort((a, b) => {
+      const dateA = new Date(a.createdAt || a.lastUpdatedAt || '').getTime() || 0;
+      const dateB = new Date(b.createdAt || b.lastUpdatedAt || '').getTime() || 0;
+      return dateB - dateA;
+    }),
+    [candidates],
+  );
+
+  const candidateTeamCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    let unassigned = 0;
+    candidateHistory.forEach(candidate => {
+      const teamName = getCandidateEnteredTeamName(candidate);
+      if (!teamName) {
+        unassigned += 1;
+        return;
+      }
+      const key = normalizeTeamKey(teamName);
+      counts.set(key, (counts.get(key) || 0) + 1);
+    });
+    return { counts, unassigned };
+  }, [candidateHistory]);
+
+  const filteredCandidates = useMemo(() => {
+    const term = candidateSearchTerm.trim().toLowerCase();
+    return candidateHistory.filter(candidate => {
+      const teamName = getCandidateEnteredTeamName(candidate);
+      if (candidateTeamFilter === 'UNASSIGNED' && teamName) return false;
+      if (
+        candidateTeamFilter !== 'ALL' &&
+        candidateTeamFilter !== 'UNASSIGNED' &&
+        normalizeTeamKey(teamName) !== normalizeTeamKey(candidateTeamFilter)
+      ) return false;
+      if (!term) return true;
+      return [
+        candidate.name,
+        candidate.phone,
+        candidate.email,
+        candidate.origin,
+        candidate.interviewer,
+        getHiringStageLabel(getCandidateStageKey(candidate)),
+        candidate.status,
+        teamName,
+      ].some(value => (value || '').toLowerCase().includes(term));
+    });
+  }, [candidateHistory, candidateSearchTerm, candidateTeamFilter]);
+
+  const candidateStats = useMemo(() => ({
+    total: candidateHistory.length,
+    unassigned: candidateTeamCounts.unassigned,
+    authorized: candidateHistory.filter(candidate => candidate.status === 'Autorizado' || !!candidate.authorizedDate).length,
+  }), [candidateHistory, candidateTeamCounts]);
+
   const suggestedTeams = ['Equipe Kaio', 'Equipe Israel', 'Equipe João'];
 
   const handleSaveMember = async (id: string, updates: Partial<TeamMember>) => {
@@ -730,6 +837,22 @@ export const TeamInfoCenter = () => {
     if (!window.confirm(`Excluir a equipe "${team.name}"?`)) return;
     deleteTeamStructure(team.id);
     toast.success('Equipe excluída!');
+  };
+
+  const handleCandidateTeamChange = async (candidate: Candidate, teamName: string) => {
+    setSavingCandidateTeamId(candidate.id);
+    try {
+      await updateCandidate(candidate.id, buildEnteredTeamUpdate(teamName, teamStructures));
+      toast.success(
+        teamName.trim()
+          ? `${candidate.name} entrou na ${teamName.trim()}!`
+          : `Equipe de ${candidate.name} removida.`,
+      );
+    } catch {
+      toast.error('Erro ao salvar a equipe do candidato.');
+    } finally {
+      setSavingCandidateTeamId(null);
+    }
   };
 
   const openTeamDialog = (team: TeamStructure | null, suggestedName = '') => {
@@ -823,6 +946,7 @@ export const TeamInfoCenter = () => {
     { id: 'info', label: 'Informações', icon: Users },
     { id: 'production', label: 'Produção', icon: BarChart3 },
     { id: 'structure', label: 'Estrutura', icon: Network },
+    { id: 'candidates', label: 'Histórico de Candidatos', icon: History },
     { id: 'admin', label: 'Administração', icon: Shield },
   ];
 
@@ -1053,6 +1177,225 @@ export const TeamInfoCenter = () => {
               </table>
             </div>
           </div>
+        </div>
+      )}
+
+      {activeTab === 'candidates' && (
+        <div className="space-y-6">
+          <div>
+            <h2 className="text-lg font-bold text-gray-900 dark:text-white">Histórico de candidatos</h2>
+            <p className="text-sm text-gray-500 dark:text-gray-400">
+              Acompanhe a trajetória de cada candidato e indique em qual equipe ele entrou:
+              Equipe João, Equipe Kaio ou Equipe Israel.
+              {canEdit ? '' : ' Apenas gestores podem alterar a equipe.'}
+            </p>
+          </div>
+
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
+            <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-800">
+              <p className="text-xs font-medium uppercase text-gray-500 dark:text-gray-400">Total de candidatos</p>
+              <p className="mt-2 text-2xl font-bold text-gray-900 dark:text-white">{candidateStats.total}</p>
+            </div>
+            <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-800">
+              <p className="text-xs font-medium uppercase text-gray-500 dark:text-gray-400">Autorizados</p>
+              <p className="mt-2 text-2xl font-bold text-gray-900 dark:text-white">{candidateStats.authorized}</p>
+            </div>
+            <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 shadow-sm dark:border-amber-900/40 dark:bg-amber-900/10">
+              <p className="text-xs font-medium uppercase text-amber-600 dark:text-amber-300">Sem equipe definida</p>
+              <p className="mt-2 text-2xl font-bold text-amber-700 dark:text-amber-200">{candidateStats.unassigned}</p>
+            </div>
+            {candidateTeamOptions.map(option => (
+              <div key={option.name} className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-800">
+                <p className="flex items-center gap-1.5 text-xs font-medium uppercase text-gray-500 dark:text-gray-400">
+                  <span className={`h-2.5 w-2.5 rounded-full ${getEnteredTeamDotClass(option.name)}`} />
+                  {option.name}
+                </p>
+                <p className="mt-2 text-2xl font-bold text-gray-900 dark:text-white">
+                  {candidateTeamCounts.counts.get(normalizeTeamKey(option.name)) || 0}
+                </p>
+              </div>
+            ))}
+          </div>
+
+          <div className="flex flex-col gap-3 sm:flex-row">
+            <div className="relative flex-1">
+              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+              <Input
+                value={candidateSearchTerm}
+                onChange={event => setCandidateSearchTerm(event.target.value)}
+                placeholder="Buscar por nome, telefone, e-mail, origem, entrevistador ou etapa..."
+                className="pl-9"
+              />
+            </div>
+            <select
+              value={candidateTeamFilter}
+              onChange={event => setCandidateTeamFilter(event.target.value)}
+              className="h-10 w-full rounded-md border border-gray-300 bg-white px-3 text-sm dark:border-slate-600 dark:bg-slate-900 dark:text-white sm:w-64"
+              aria-label="Filtrar por equipe"
+            >
+              <option value="ALL">Todas as equipes</option>
+              <option value="UNASSIGNED">Sem equipe definida</option>
+              {candidateTeamOptions.map(option => (
+                <option key={option.name} value={option.name}>{option.name}</option>
+              ))}
+            </select>
+          </div>
+
+          {candidateHistory.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-gray-300 bg-white px-6 py-12 text-center text-sm text-gray-500 dark:border-slate-700 dark:bg-slate-800">
+              <History className="mx-auto h-10 w-10 text-gray-300 dark:text-slate-600" />
+              <p className="mt-3 font-bold text-gray-700 dark:text-gray-200">Nenhum candidato cadastrado ainda.</p>
+              <p className="mt-1">
+                Quando um candidato for cadastrado na Contratação, ele aparecerá aqui e você poderá
+                indicar em qual equipe ele entrou.
+              </p>
+            </div>
+          ) : filteredCandidates.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-gray-300 bg-white px-6 py-12 text-center text-sm text-gray-500 dark:border-slate-700 dark:bg-slate-800">
+              <p className="font-bold text-gray-700 dark:text-gray-200">Nenhum candidato encontrado com os filtros aplicados.</p>
+              <Button
+                variant="outline"
+                size="sm"
+                className="mt-4"
+                onClick={() => { setCandidateSearchTerm(''); setCandidateTeamFilter('ALL'); }}
+              >
+                Limpar filtros
+              </Button>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {filteredCandidates.map(candidate => {
+                const teamName = getCandidateEnteredTeamName(candidate);
+                const teamOptionExists = candidateTeamOptions.some(
+                  option => normalizeTeamKey(option.name) === normalizeTeamKey(teamName),
+                );
+                const isExpanded = expandedCandidateId === candidate.id;
+                const isSavingTeam = savingCandidateTeamId === candidate.id;
+                const timeline = buildCandidateTimeline(candidate);
+
+                return (
+                  <div
+                    key={candidate.id}
+                    className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm dark:border-slate-700 dark:bg-slate-800"
+                  >
+                    <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+                      <div className="flex items-start gap-3">
+                        <div className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-full bg-brand-100 text-sm font-bold text-brand-700 dark:bg-brand-900/30 dark:text-brand-300">
+                          {getInitials(candidate.name)}
+                        </div>
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <h3 className="text-lg font-bold text-gray-900 dark:text-white">{candidate.name}</h3>
+                            <span className="rounded-full bg-brand-100 px-2 py-0.5 text-[11px] font-bold text-brand-700 dark:bg-brand-900/30 dark:text-brand-300">
+                              {getHiringStageLabel(getCandidateStageKey(candidate))}
+                            </span>
+                            {candidate.status && candidate.status !== 'Triagem' && (
+                              <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600 dark:bg-slate-700 dark:text-slate-300">
+                                {candidate.status}
+                              </span>
+                            )}
+                            {candidate.origin && (
+                              <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600 dark:bg-slate-700 dark:text-slate-300">
+                                Origem: {candidate.origin}
+                              </span>
+                            )}
+                          </div>
+                          <div className="mt-2 grid grid-cols-1 gap-x-6 gap-y-1 text-sm text-gray-600 dark:text-gray-300 sm:grid-cols-2">
+                            <span className="inline-flex items-center gap-2"><Phone className="h-4 w-4 text-gray-400" />{candidate.phone || 'Telefone não informado'}</span>
+                            <span className="inline-flex items-center gap-2"><Mail className="h-4 w-4 text-gray-400" />{candidate.email || 'E-mail não informado'}</span>
+                            <span>Cadastrado em {formatCandidateDate(candidate.createdAt)}</span>
+                            <span>{candidate.interviewer ? `Entrevistador: ${candidate.interviewer}` : 'Entrevistador não informado'}</span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-col gap-2 lg:items-end">
+                        <div className="w-full lg:w-64">
+                          <Label htmlFor={`candidate-team-${candidate.id}`}>Equipe que entrou</Label>
+                          {canEdit ? (
+                            <select
+                              id={`candidate-team-${candidate.id}`}
+                              value={teamName}
+                              disabled={isSavingTeam}
+                              onChange={event => handleCandidateTeamChange(candidate, event.target.value)}
+                              className="mt-1 h-10 w-full rounded-md border border-gray-300 bg-white px-3 text-sm dark:border-slate-600 dark:bg-slate-900 dark:text-white"
+                            >
+                              <option value="">Selecione a equipe</option>
+                              {teamName && !teamOptionExists && (
+                                <option value={teamName}>{teamName}</option>
+                              )}
+                              {candidateTeamOptions.map(option => (
+                                <option key={option.name} value={option.name}>{option.name}</option>
+                              ))}
+                            </select>
+                          ) : teamName ? (
+                            <span className={`mt-1 inline-block rounded-full px-3 py-1 text-xs font-bold ${getEnteredTeamChipClass(teamName)}`}>
+                              {teamName}
+                            </span>
+                          ) : (
+                            <span className="mt-1 inline-block rounded-full bg-amber-100 px-3 py-1 text-xs font-bold text-amber-700 dark:bg-amber-900/30 dark:text-amber-300">
+                              Sem equipe definida
+                            </span>
+                          )}
+                          {isSavingTeam ? (
+                            <p className="mt-1 flex items-center gap-1 text-xs text-gray-500">
+                              <Loader2 className="h-3 w-3 animate-spin" /> Salvando...
+                            </p>
+                          ) : candidate.enteredTeamAt && teamName ? (
+                            <p className="mt-1 text-xs text-gray-400">Definida em {formatCandidateDate(candidate.enteredTeamAt)}</p>
+                          ) : null}
+                        </div>
+
+                        <div className="flex flex-wrap gap-2">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => setExpandedCandidateId(isExpanded ? null : candidate.id)}
+                          >
+                            <History className="mr-1.5 h-4 w-4" />
+                            {isExpanded ? 'Ocultar histórico' : 'Ver histórico'}
+                            <ChevronDown className={`ml-1 h-4 w-4 transition-transform ${isExpanded ? 'rotate-180' : ''}`} />
+                          </Button>
+                          {canEdit && (
+                            <Link
+                              to={`/gestor/candidate/${candidate.id}`}
+                              className="inline-flex h-9 items-center gap-1.5 rounded-md border border-gray-300 bg-white px-3 text-sm font-medium text-gray-700 transition hover:bg-gray-50 dark:border-slate-600 dark:bg-slate-800 dark:text-gray-200 dark:hover:bg-slate-700"
+                            >
+                              <ExternalLink className="h-4 w-4" />
+                              Abrir ficha
+                            </Link>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    {isExpanded && (
+                      <div className="mt-5 border-t border-gray-100 pt-4 dark:border-slate-700">
+                        <p className="mb-3 text-xs font-bold uppercase tracking-wider text-gray-400">
+                          Linha do tempo do candidato
+                        </p>
+                        {timeline.length === 0 ? (
+                          <p className="text-sm text-gray-500 dark:text-gray-400">Sem eventos registrados.</p>
+                        ) : (
+                          <ol className="space-y-3">
+                            {timeline.map(event => (
+                              <li key={event.key} className="flex items-start gap-3">
+                                <span className={`mt-1.5 h-2.5 w-2.5 flex-shrink-0 rounded-full ${event.isNegative ? 'bg-red-400' : 'bg-brand-500'}`} />
+                                <div className="flex flex-wrap items-baseline gap-x-3">
+                                  <span className="text-sm font-medium text-gray-800 dark:text-gray-100">{event.label}</span>
+                                  <span className="text-xs text-gray-400">{formatCandidateDateTime(event.date)}</span>
+                                </div>
+                              </li>
+                            ))}
+                          </ol>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 

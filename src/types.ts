@@ -100,6 +100,12 @@ export interface Candidate {
   createdAt: string;
   lastUpdatedAt?: string;
   responsibleUserId?: string;
+  /** Equipe em que o candidato entrou (ex.: Equipe João, Equipe Kaio, Equipe Israel), definida no Histórico de Candidatos da Central de Informações da Equipe. */
+  enteredTeamName?: string;
+  /** ID da equipe (aba Estrutura) correspondente a `enteredTeamName`, quando ela já existe. */
+  enteredTeamId?: string;
+  /** Data/hora em que equipe de entrada foi definida ou alterada. */
+  enteredTeamAt?: string;
   createdBy?: string;
   notes?: string;
   withdrawalReason?: string;
