@@ -812,8 +812,39 @@ export const TeamInfoCenter = () => {
   const candidateStats = useMemo(() => ({
     total: candidateHistory.length,
     unassigned: candidateTeamCounts.unassigned,
-    authorized: candidateHistory.filter(candidate => candidate.status === 'Autorizado' || !!candidate.authorizedDate).length,
   }), [candidateHistory, candidateTeamCounts]);
+
+  // Quantos candidatos de cada equipe estão em prévia e quantos estão autorizados.
+  const candidateTeamStageCounts = useMemo(() => {
+    const byTeam = new Map<string, { previas: number; authorized: number }>();
+    const unassigned = { previas: 0, authorized: 0 };
+
+    candidateHistory.forEach(candidate => {
+      const isAuthorized = candidate.status === 'Autorizado' || !!candidate.authorizedDate;
+      const stageKey = getCandidateStageKey(candidate) as string;
+      const isPrevia = !isAuthorized && (
+        stageKey === 'candidato-em-previa' ||
+        stageKey === 'previa-cadastrada' ||
+        stageKey === 'previa-retificada'
+      );
+      if (!isAuthorized && !isPrevia) return;
+
+      const teamName = getCandidateEnteredTeamName(candidate);
+      if (!teamName) {
+        if (isAuthorized) unassigned.authorized += 1;
+        else unassigned.previas += 1;
+        return;
+      }
+
+      const key = normalizeTeamKey(teamName);
+      const bucket = byTeam.get(key) || { previas: 0, authorized: 0 };
+      if (isAuthorized) bucket.authorized += 1;
+      else bucket.previas += 1;
+      byTeam.set(key, bucket);
+    });
+
+    return { byTeam, unassigned };
+  }, [candidateHistory]);
 
   const selectedTeamOption = selectedTeamCard && selectedTeamCard !== 'UNASSIGNED'
     ? candidateTeamOptions.find(option => normalizeTeamKey(option.name) === normalizeTeamKey(selectedTeamCard))
@@ -1240,7 +1271,7 @@ export const TeamInfoCenter = () => {
             </p>
           </div>
 
-          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
             <button
               type="button"
               onClick={() => { setSelectedTeamCard(null); setCandidateTeamFilter('ALL'); }}
@@ -1250,10 +1281,6 @@ export const TeamInfoCenter = () => {
               <p className="text-xs font-medium uppercase text-gray-500 dark:text-gray-400">Total de candidatos</p>
               <p className="mt-2 text-2xl font-bold text-gray-900 dark:text-white">{candidateStats.total}</p>
             </button>
-            <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-800">
-              <p className="text-xs font-medium uppercase text-gray-500 dark:text-gray-400">Autorizados</p>
-              <p className="mt-2 text-2xl font-bold text-gray-900 dark:text-white">{candidateStats.authorized}</p>
-            </div>
             <button
               type="button"
               onClick={() => handleTeamCardClick('UNASSIGNED')}
@@ -1267,10 +1294,14 @@ export const TeamInfoCenter = () => {
             >
               <p className="text-xs font-medium uppercase text-amber-600 dark:text-amber-300">Sem equipe definida</p>
               <p className="mt-2 text-2xl font-bold text-amber-700 dark:text-amber-200">{candidateStats.unassigned}</p>
+              <p className="mt-1 text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+                Prévias: {candidateTeamStageCounts.unassigned.previas} · Autorizados: {candidateTeamStageCounts.unassigned.authorized}
+              </p>
               <p className="mt-1 text-[11px] text-amber-600/80 dark:text-amber-300/80">Clique para ver os candidatos</p>
             </button>
             {candidateTeamOptions.map(option => {
               const isSelected = selectedTeamCard !== null && normalizeTeamKey(selectedTeamCard) === normalizeTeamKey(option.name);
+              const stageCounts = candidateTeamStageCounts.byTeam.get(normalizeTeamKey(option.name)) || { previas: 0, authorized: 0 };
               return (
                 <button
                   key={option.name}
@@ -1290,6 +1321,9 @@ export const TeamInfoCenter = () => {
                   </p>
                   <p className="mt-2 text-2xl font-bold text-gray-900 dark:text-white">
                     {candidateTeamCounts.counts.get(normalizeTeamKey(option.name)) || 0}
+                  </p>
+                  <p className="mt-1 text-[11px] font-semibold text-gray-500 dark:text-gray-400">
+                    Prévias: {stageCounts.previas} · Autorizados: {stageCounts.authorized}
                   </p>
                   <p className="mt-1 text-[11px] text-gray-400">Clique para ver os membros</p>
                 </button>
