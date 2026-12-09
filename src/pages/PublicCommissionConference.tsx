@@ -4,14 +4,15 @@ import { useParams } from 'react-router-dom';
 import { useApp } from '@/context/AppContext';
 import { supabase } from '@/integrations/supabase/client';
 import { Commission, InstallmentInfo } from '@/types';
+import { COMMISSION_TAX_MULTIPLIER, standardizeCommissionTaxRate } from '@/lib/commissionTax';
 
 const formatCurrency = (value: number) =>
   new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(value);
 
 const getInstallmentValues = (commission: Commission, installment: number) => {
   const credit = commission.value;
-  const taxRate = commission.taxRate || 0;
-  const taxMultiplier = 1 - (taxRate / 100);
+  // Imposto padronizado em 20% para todas as comissões, inclusive as já lançadas.
+  const taxMultiplier = COMMISSION_TAX_MULTIPLIER;
   const hasAngel = !!commission.angelName;
   let consRate = 0, manRate = 0, angelRate = 0;
 
@@ -129,7 +130,7 @@ const PublicCommissionConference = () => {
         commission.installmentDetails = details;
       }
 
-      const full = { ...commission, db_id: item.id, criado_em: item.created_at } as Commission;
+      const full = standardizeCommissionTaxRate({ ...commission, db_id: item.id, criado_em: item.created_at } as Commission);
 
       if (commission.consultant === matchedName) {
         results.push({ ...full, myRole: 'consultant', myValue: commission.consultantValue || 0 });

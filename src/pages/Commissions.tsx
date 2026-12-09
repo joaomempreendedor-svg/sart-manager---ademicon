@@ -17,6 +17,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { getCommissionMissingInfo, getOverallStatus } from '@/utils/commissionUtils';
 import { canonicalizePointOfSale } from '@/lib/pointOfSale';
 import { getCommissionIdentityKey } from '@/lib/commissionImport';
+import { COMMISSION_TAX_MULTIPLIER, COMMISSION_TAX_RATE } from '@/lib/commissionTax';
 import { hasRole } from '@/lib/teamMember';
 
 const formatCurrency = (value: number) => {
@@ -115,7 +116,6 @@ const applyBlackFridayConditionToCommission = (
     commission.installmentDetails || {},
   );
   const totals = getCustomRuleTotals(commission.value, condition.rules, !!commission.angelName);
-  const taxRate = commission.taxRate || 0;
 
   return {
     ...commission,
@@ -126,7 +126,8 @@ const applyBlackFridayConditionToCommission = (
     consultantValue: totals.consultant,
     managerValue: totals.manager,
     angelValue: totals.angel,
-    netValue: totals.grandTotal * (1 - (taxRate / 100)),
+    taxRate: COMMISSION_TAX_RATE,
+    netValue: totals.grandTotal * COMMISSION_TAX_MULTIPLIER,
     status: getOverallStatus(installmentDetails),
   };
 };
@@ -211,7 +212,7 @@ export const Commissions = () => {
   const [selectedConsultant, setSelectedConsultant] = useState('default-consultant');
   const [selectedManager, setSelectedManager] = useState('default-manager');
   const [selectedAngel, setSelectedAngel] = useState('default-angel');
-  const [taxRateInput, setTaxRateInput] = useState('20');
+  // Imposto fixo de 20% no lançamento manual (sem campo editável).
 
   const [editingInstallment, setEditingInstallment] = useState<{
     commissionId: string;
@@ -304,7 +305,6 @@ export const Commissions = () => {
     setSelectedConsultant('default-consultant');
     setSelectedManager('default-manager');
     setSelectedAngel('default-angel');
-    setTaxRateInput('20');
     setHasAngel(false);
     setIsCustomRulesMode(false);
     setIsBlackFridayMode(false);
@@ -569,7 +569,8 @@ export const Commissions = () => {
   }, [creditValue, hasAngel, isCustomRulesMode, isBlackFridayMode, customRules, activeBlackFridayCondition]);
 
   const getInstallmentValues = (commission: Commission, installment: number) => {
-    const taxMultiplier = 1 - ((commission.taxRate || 0) / 100);
+    // Imposto padronizado em 20% para todas as comissões, inclusive as já lançadas.
+    const taxMultiplier = COMMISSION_TAX_MULTIPLIER;
     const credit = commission.value;
     const hasAngelCommission = !!commission.angelName;
 
@@ -619,7 +620,7 @@ export const Commissions = () => {
 
     setIsSaving(true);
     try {
-      const taxValue = parseFloat(taxRateInput.replace(',', '.')) || 0;
+      const taxValue = COMMISSION_TAX_RATE;
       const installments = isBlackFridayMode ? activeBlackFridayCondition.installments : 15;
       const initialInstallments = buildInstallmentDetails(installments);
       const commissionRules = isBlackFridayMode
@@ -639,7 +640,7 @@ export const Commissions = () => {
         planCondition: isBlackFridayMode ? BLACK_FRIDAY_PLAN : undefined,
         value: credit,
         taxRate: taxValue,
-        netValue: simulation.totals.grandTotal * (1 - (taxValue / 100)),
+        netValue: simulation.totals.grandTotal * COMMISSION_TAX_MULTIPLIER,
         installments,
         status: 'Em Andamento',
         installmentDetails: initialInstallments,
@@ -1433,7 +1434,7 @@ export const Commissions = () => {
     setIsSaving(true);
     try {
       const credit = updatedCommission.value;
-      const taxRate = updatedCommission.taxRate || 0;
+      const taxRate = COMMISSION_TAX_RATE;
       const hasAngelCommission = !!updatedCommission.angelName;
       const customRulesValue = updatedCommission.customRules || [];
 
@@ -1456,7 +1457,8 @@ export const Commissions = () => {
 
       const finalUpdates: Partial<Commission> = {
         ...updatedCommission,
-        netValue: recalculatedTotals.grandTotal * (1 - (taxRate / 100)),
+        taxRate,
+        netValue: recalculatedTotals.grandTotal * COMMISSION_TAX_MULTIPLIER,
         consultantValue: recalculatedTotals.consultant,
         managerValue: recalculatedTotals.manager,
         angelValue: recalculatedTotals.angel,
@@ -1795,7 +1797,7 @@ export const Commissions = () => {
                 <div className="flex space-x-2">
                   <div className="w-1/3"><label className="text-xs text-gray-500 dark:text-gray-400">Grupo</label><input required placeholder="Ex: 5025" className="w-full border-gray-300 dark:border-slate-600 rounded-md text-sm bg-gray-50 dark:bg-slate-700 text-gray-900 dark:text-white p-2" value={group} onChange={e => setGroup(e.target.value)} /></div>
                   <div className="w-1/3"><label className="text-xs text-gray-500 dark:text-gray-400">Cota</label><input required placeholder="Ex: 150" className="w-full border-gray-300 dark:border-slate-600 rounded-md text-sm bg-gray-50 dark:bg-slate-700 text-gray-900 dark:text-white p-2" value={quota} onChange={e => setQuota(e.target.value)} /></div>
-                  <div className="w-1/3 relative"><label className="text-xs text-gray-500 dark:text-gray-400 font-bold text-red-500">Imposto (%)</label><div className="relative"><input type="text" className="w-full border-red-200 dark:border-red-900/50 rounded-md text-sm bg-red-50 dark:bg-red-900/10 text-red-900 dark:text-red-300 p-2 pl-2" value={taxRateInput} onChange={e => setTaxRateInput(e.target.value)} /><Percent className="w-3 h-3 text-red-400 absolute right-2 top-2.5" /></div></div>
+                  <div className="w-1/3 relative"><label className="text-xs text-gray-500 dark:text-gray-400 font-bold text-red-500">Imposto (%) — fixo</label><div className="relative"><input type="text" readOnly disabled title="Imposto padronizado em 20% para todas as comissões" className="w-full border-red-200 dark:border-red-900/50 rounded-md text-sm bg-red-50 dark:bg-red-900/10 text-red-900 dark:text-red-300 p-2 pl-2" value={COMMISSION_TAX_RATE} /><Percent className="w-3 h-3 text-red-400 absolute right-2 top-2.5" /></div></div>
                 </div>
                 <div className="pt-2 border-t border-gray-100 dark:border-slate-700 space-y-2">
                   <div>

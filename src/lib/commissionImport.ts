@@ -1,8 +1,10 @@
 import * as XLSX from 'xlsx';
 import { canonicalizePointOfSale } from '@/lib/pointOfSale';
+import { COMMISSION_TAX_MULTIPLIER, COMMISSION_TAX_RATE } from '@/lib/commissionTax';
 import type { Commission, InstallmentInfo } from '@/types';
 
-export const COMMISSION_IMPORT_TAX_RATE = 20;
+/** Imposto fixo de 20% também na importação (alíquota única, não editável). */
+export const COMMISSION_IMPORT_TAX_RATE = COMMISSION_TAX_RATE;
 
 const DEFAULT_RULES = {
   consultant: { p1_10: 0.001288, p11_13: 0.002374, p15: 0.003 },
@@ -333,9 +335,9 @@ export const getCommissionIdentityKey = (commission: CommissionIdentitySource): 
 export const buildCommissionPayload = (row: CommissionImportRow): Omit<Commission, 'id' | 'db_id' | 'criado_em'> => {
   const credit = parseImportMoney(row.value);
   const angel = row.hasAngel && row.angel.trim() ? row.angel.trim() : undefined;
-  const taxRate =
-    Number.isFinite(row.taxRate) && row.taxRate >= 0 && row.taxRate <= 100 ? row.taxRate : COMMISSION_IMPORT_TAX_RATE;
-  const taxMultiplier = 1 - taxRate / 100;
+  // Imposto padronizado em 20%, independentemente do valor da linha.
+  const taxRate = COMMISSION_TAX_RATE;
+  const taxMultiplier = COMMISSION_TAX_MULTIPLIER;
   const manRules = angel ? DEFAULT_RULES.manager.withAngel : DEFAULT_RULES.manager.noAngel;
 
   const consultantGross = credit * (DEFAULT_RULES.consultant.p1_10 * 10 + DEFAULT_RULES.consultant.p11_13 * 3 + DEFAULT_RULES.consultant.p15);

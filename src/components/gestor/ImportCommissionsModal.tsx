@@ -270,7 +270,7 @@ const ImportCommissionsModal = ({
             <UploadCloud className="w-6 h-6 text-brand-500" />
             <span>Importar comissões de planilha</span>
             <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800 dark:bg-amber-900/30 dark:text-amber-300">
-              Imposto padrão: {COMMISSION_IMPORT_TAX_RATE}%
+              Imposto fixo: {COMMISSION_IMPORT_TAX_RATE}%
             </span>
           </DialogTitle>
           <DialogDescription>
@@ -461,7 +461,7 @@ const ImportCommissionsModal = ({
                       <CheckCircle2 className="h-3 w-3" /> Tudo preenchido
                     </span>
                   )}
-                  <span className="text-slate-500 dark:text-slate-400">Imposto padrão de {COMMISSION_IMPORT_TAX_RATE}% (editável por linha)</span>
+                  <span className="text-slate-500 dark:text-slate-400">Imposto fixo de {COMMISSION_IMPORT_TAX_RATE}% em todas as linhas</span>
                   {skippedUnpaid > 0 && (
                     <span className="rounded-full bg-slate-100 px-2 py-1 font-medium text-slate-600 dark:bg-slate-700 dark:text-slate-300">
                       {skippedUnpaid} sem pagamento ignorada(s)
@@ -579,18 +579,10 @@ const ImportCommissionsModal = ({
                             <div className="relative w-20">
                               <Input
                                 type="number"
-                                min={0}
-                                max={100}
-                                step="0.01"
-                                value={Number.isFinite(row.taxRate) ? row.taxRate : ''}
-                                onChange={event => {
-                                  const parsedTax = parseFloat(event.target.value);
-                                  updateRow(row.id, {
-                                    taxRate: Number.isFinite(parsedTax) ? Math.min(100, Math.max(0, parsedTax)) : 0,
-                                  });
-                                }}
-                                onFocus={event => event.currentTarget.select()}
-                                title="Imposto aplicado nesta linha"
+                                readOnly
+                                disabled
+                                value={COMMISSION_IMPORT_TAX_RATE}
+                                title="Imposto padronizado em 20% para todas as comissões"
                                 className="h-8 w-20 pr-5 text-right"
                               />
                               <span className="pointer-events-none absolute right-2 top-2 text-[11px] text-gray-400">%</span>
@@ -687,7 +679,7 @@ const ImportCommissionsModal = ({
 
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-gray-200 pt-4 dark:border-slate-700">
           <p className="text-xs text-gray-500 dark:text-slate-400">
-            Nenhum campo impede a importação. O que ficar em branco aparece como "Falta informação" no Histórico e pode ser preenchido depois. Imposto padrão {COMMISSION_IMPORT_TAX_RATE}%, editável por linha.
+            Nenhum campo impede a importação. O que ficar em branco aparece como "Falta informação" no Histórico e pode ser preenchido depois. Imposto fixo de {COMMISSION_IMPORT_TAX_RATE}% para todas as comissões.
           </p>
           <div className="flex items-center gap-2">
             <Button type="button" variant="outline" onClick={handleClose} disabled={isImporting}>

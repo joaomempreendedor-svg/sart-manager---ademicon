@@ -10,6 +10,7 @@ import { sanitizeFilename } from '@/utils/fileUtils';
 import toast from 'react-hot-toast';
 import { getOverallStatus } from '@/utils/commissionUtils';
 import { canonicalizePointOfSale } from '@/lib/pointOfSale';
+import { standardizeCommissionTaxRate } from '@/lib/commissionTax';
 import { getAllFromTable } from '@/lib/supabase';
 import { buildTeamMemberData, canonicalizeDate, normalizeRoles, normalizeTeamMemberRecord } from '@/lib/teamMember';
 import { DEFAULT_HIRING_PIPELINE_COLUMNS, getCandidateStageKey, normalizeHiringPipelineColumns } from '@/lib/hiringPipeline';
@@ -240,7 +241,10 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         if (commission.pointOfSale) {
           commission.pointOfSale = canonicalizePointOfSale(commission.pointOfSale);
         }
-        return { ...commission, db_id: item.id, criado_em: item.created_at };
+        // Padroniza todas as vendas já lançadas em 20% de imposto (e recalcula
+        // o líquido). Na próxima gravação dessa comissão, os 20% persistem.
+        const standardized = standardizeCommissionTaxRate(commission);
+        return { ...standardized, db_id: item.id, criado_em: item.created_at };
       });
       setCommissions(normalized);
     } finally {
@@ -1453,11 +1457,11 @@ const updateProcess = useCallback(async (id: string, updates: Partial<Process>, 
           }
         });
 
-        const updatedCommission: Commission = {
+        const updatedCommission: Commission = standardizeCommissionTaxRate({
           ...current,
           installmentDetails: details,
           status: getOverallStatus(details),
-        };
+        });
         const { db_id, criado_em, ...dataToSave } = updatedCommission as any;
         const { error } = await supabase.from('commissions').update({ data: dataToSave }).eq('id', commissionId);
         if (error) throw error;
@@ -1582,12 +1586,13 @@ const updateProcess = useCallback(async (id: string, updates: Partial<Process>, 
       updateConfig({ teamStructures: next });
     },
     addCommission: async (commission: any) => {
-      const { error } = await supabase.from('commissions').insert({ user_id: JOAO_GESTOR_AUTH_ID, data: commission }).select().single();
+      const standardized = standardizeCommissionTaxRate(commission);
+      const { error } = await supabase.from('commissions').insert({ user_id: JOAO_GESTOR_AUTH_ID, data: standardized }).select().single();
       if (error) throw error; refetchCommissions(); return { success: true };
     },
     addCommissions: async (commissionList: any[]) => {
       if (!commissionList.length) return { success: true, count: 0 };
-      const rows = commissionList.map(commission => ({ user_id: JOAO_GESTOR_AUTH_ID, data: commission }));
+      const rows = commissionList.map(commission => ({ user_id: JOAO_GESTOR_AUTH_ID, data: standardizeCommissionTaxRate(commission) }));
       const { error } = await supabase.from('commissions').insert(rows);
       if (error) throw error; refetchCommissions(); return { success: true, count: commissionList.length };
     },
@@ -1604,6 +1609,8 @@ const updateProcess = useCallback(async (id: string, updates: Partial<Process>, 
       const nextData: Record<string, any> = { ...(currentRow?.data ?? {}), ...updates };
       delete nextData.db_id;
       delete nextData.criado_em;
+      // Imposto fixo de 20% em qualquer gravação (inclusive nas vendas já lançadas).
+      Object.assign(nextData, standardizeCommissionTaxRate(nextData as Commission));
 
       const { error } = await supabase.from('commissions').update({ data: nextData }).eq('id', id);
       if (error) throw error; refetchCommissions();
@@ -1625,7 +1632,7 @@ const updateProcess = useCallback(async (id: string, updates: Partial<Process>, 
         delete updatedInfo.competenceMonth;
       }
       const newDetails = { ...details, [key]: updatedInfo };
-      const updatedCommission: Commission = { ...current, installmentDetails: newDetails, status: getOverallStatus(newDetails) };
+      const updatedCommission: Commission = standardizeCommissionTaxRate({ ...current, installmentDetails: newDetails, status: getOverallStatus(newDetails) });
       const { db_id, criado_em, ...dataToSave } = updatedCommission as any;
       const { error } = await supabase.from('commissions').update({ data: dataToSave }).eq('id', commissionDbId);
       if (error) throw error;

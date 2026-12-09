@@ -21,6 +21,7 @@ import {
 } from '@/components/ui/select';
 import toast from 'react-hot-toast';
 import { canonicalizePointOfSale } from '@/lib/pointOfSale';
+import { COMMISSION_TAX_RATE } from '@/lib/commissionTax';
 import { getCommissionMissingInfo } from '@/utils/commissionUtils';
 import { hasRole } from '@/lib/teamMember';
 import { Commission, CommissionRule, TeamMember } from '@/types';
@@ -92,7 +93,7 @@ export const EditCommissionModal: React.FC<EditCommissionModalProps> = ({
   const [selectedConsultant, setSelectedConsultant] = useState('default-consultant'); // Alterado para valor não vazio
   const [selectedManager, setSelectedManager] = useState('default-manager'); // Alterado para valor não vazio
   const [selectedAngel, setSelectedAngel] = useState('default-angel'); // Alterado para valor não vazio
-  const [taxRateInput, setTaxRateInput] = useState('6');
+  // Imposto fixo de 20% (sem campo editável) — padronizado para todas as vendas.
   const [creditValue, setCreditValue] = useState('');
   const [hasAngel, setHasAngel] = useState(false);
   const [isCustomRulesMode, setIsCustomRulesMode] = useState(false);
@@ -129,7 +130,6 @@ export const EditCommissionModal: React.FC<EditCommissionModalProps> = ({
       setSelectedConsultant(commissionToEdit.consultant || 'default-consultant'); // Alterado para valor não vazio
       setSelectedManager(commissionToEdit.managerName === 'N/A' || !commissionToEdit.managerName ? 'default-manager' : commissionToEdit.managerName); // Alterado para valor não vazio
       setSelectedAngel(commissionToEdit.angelName || 'default-angel'); // Alterado para valor não vazio
-      setTaxRateInput(commissionToEdit.taxRate.toString().replace('.', ','));
       setCreditValue(formatCurrencyInput(commissionToEdit.value.toFixed(2).replace('.', ',')));
       setHasAngel(!!commissionToEdit.angelName || (commissionToEdit.missingInfo ?? []).includes('Anjo'));
       setIsCustomRulesMode(openInRulesMode || (!!commissionToEdit.customRules && commissionToEdit.customRules.length > 0));
@@ -204,7 +204,7 @@ export const EditCommissionModal: React.FC<EditCommissionModalProps> = ({
 
     setIsSaving(true);
     try {
-      const taxValue = parseFloat(taxRateInput.replace(',', '.')) || 0;
+      const taxValue = COMMISSION_TAX_RATE;
 
       const updatedCommission: Commission = {
         ...commissionToEdit,
@@ -347,8 +347,8 @@ export const EditCommissionModal: React.FC<EditCommissionModalProps> = ({
               )}
 
               <div>
-                <Label htmlFor="taxRateInput">Imposto (%)</Label>
-                <Input id="taxRateInput" type="text" value={taxRateInput} onChange={e => setTaxRateInput(e.target.value)} className="dark:bg-slate-700 dark:text-white dark:border-slate-600" />
+                <Label htmlFor="taxRateInput">Imposto (%) — fixo</Label>
+                <Input id="taxRateInput" type="text" readOnly disabled title="Imposto padronizado em 20% para todas as comissões" value={COMMISSION_TAX_RATE} className="dark:bg-slate-700 dark:text-white dark:border-slate-600" />
               </div>
             </div>
 
