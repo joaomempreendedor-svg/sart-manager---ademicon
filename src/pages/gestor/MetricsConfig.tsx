@@ -43,9 +43,23 @@ const normalizeGoalModels = (models?: MetricGoalModels | null): MetricGoalModels
 const goalAmountToStored = (metricType: DailyMetricConfig['type'], rawValue: string) => {
   const raw = String(rawValue || '').trim();
   if (!raw || !/\d/.test(raw)) return 0;
-  return metricType === 'currency'
-    ? Math.round(Number(raw.replace(/\./g, '').replace(',', '.')) * 100)
-    : Math.round(Number(raw));
+  if (metricType !== 'currency') return Math.round(Number(raw));
+  // Aceita tanto o canônico do CurrencyInput ("10000.5") quanto texto digitado ("10.000,50").
+  const numericValue = Number(raw.includes(',') ? raw.replace(/\./g, '').replace(',', '.') : raw);
+  return Number.isFinite(numericValue) ? Math.round(numericValue * 100) : 0;
+};
+
+/**
+ * Meta diária e semanal derivadas da mensal: diária = mensal ÷ 20 (dias úteis),
+ * semanal = diária × 5.
+ */
+const deriveDailyWeeklyFromMonthly = (metric: DailyMetricConfig, monthlyValue: string) => {
+  const monthlyStored = goalAmountToStored(metric.type, monthlyValue);
+  if (monthlyStored <= 0) return { daily: '', weekly: '' };
+  const dailyStored = Math.round(monthlyStored / 20);
+  const weeklyStored = dailyStored * 5;
+  const toDraft = (stored: number) => (metric.type === 'currency' ? String(stored / 100) : String(stored));
+  return { daily: toDraft(dailyStored), weekly: toDraft(weeklyStored) };
 };
 
 const formatTarget = (config: DailyMetricConfig) => {
@@ -74,9 +88,24 @@ const MetricsConfig = () => {
   const [isApplyingGoalModel, setIsApplyingGoalModel] = useState<MetricGoalTier | null>(null);
 
   useEffect(() => {
-    setGoalModelDrafts(normalizeGoalModels(metricGoalModels));
+    const normalized = normalizeGoalModels(metricGoalModels);
+    // Modelos salvos só com a mensal: completa diária/semanal pela divisão por 20.
+    (Object.keys(normalized) as MetricGoalTier[]).forEach(tier => {
+      Object.entries(normalized[tier]).forEach(([metricId, values]) => {
+        if (!values.monthly) return;
+        const metric = dailyMetricsConfig.find(item => item.id === metricId);
+        if (!metric) return;
+        const derived = deriveDailyWeeklyFromMonthly(metric, values.monthly);
+        normalized[tier][metricId] = {
+          daily: values.daily || derived.daily,
+          weekly: values.weekly || derived.weekly,
+          monthly: values.monthly,
+        };
+      });
+    });
+    setGoalModelDrafts(normalized);
     setGoalTierDrafts(consultantGoalTiers || {});
-  }, [metricGoalModels, consultantGoalTiers]);
+  }, [metricGoalModels, consultantGoalTiers, dailyMetricsConfig]);
 
   const publicUrl = useMemo(() => {
     if (!user) return '';
@@ -318,18 +347,30 @@ const MetricsConfig = () => {
     field: 'daily' | 'weekly' | 'monthly',
     value: string,
   ) => {
-    setGoalModelDrafts(prev => ({
-      ...prev,
-      [tier]: {
-        ...(prev[tier] || {}),
-        [metricId]: {
-          daily: prev[tier]?.[metricId]?.daily || '',
-          weekly: prev[tier]?.[metricId]?.weekly || '',
-          monthly: prev[tier]?.[metricId]?.monthly || '',
-          [field]: value,
+    setGoalModelDrafts(prev => {
+      const current = {
+        daily: prev[tier]?.[metricId]?.daily || '',
+        weekly: prev[tier]?.[metricId]?.weekly || '',
+        monthly: prev[tier]?.[metricId]?.monthly || '',
+      };
+      const nextValues = { ...current, [field]: value };
+      if (field === 'monthly') {
+        // Diária = mensal ÷ 20; semanal = diária × 5 (sempre recalculado ao editar a mensal).
+        const metric = dailyMetricsConfig.find(item => item.id === metricId);
+        if (metric) {
+          const derived = deriveDailyWeeklyFromMonthly(metric, value);
+          nextValues.daily = derived.daily;
+          nextValues.weekly = derived.weekly;
+        }
+      }
+      return {
+        ...prev,
+        [tier]: {
+          ...(prev[tier] || {}),
+          [metricId]: nextValues,
         },
-      },
-    }));
+      };
+    });
   };
 
   const setConsultantTier = (consultantId: string, tier: string) => {
@@ -634,9 +675,10 @@ const MetricsConfig = () => {
               <Crown className="h-5 w-5 text-amber-500" /> Modelos de meta do consultor — Ouro, Prata e Bronze
             </CardTitle>
             <CardDescription>
-              Alimente cada modelo com os valores diário, semanal e mensal das métricas que você pede para serem
-              preenchidas. Depois atribua o modelo a cada consultor e aplique: os valores são gravados nas metas
-              individuais dele (ajustáveis na seção “Metas por consultor” abaixo).
+              Alimente cada modelo com as metas das métricas que você pede para serem preenchidas: basta preencher a
+              mensal que a diária (mensal ÷ 20) e a semanal (diária × 5) são calculadas automaticamente — você ainda
+              pode ajustar os três valores. Depois atribua o modelo a cada consultor e aplique: os valores são gravados
+              nas metas individuais dele (ajustáveis na seção “Metas por consultor” abaixo).
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-6">
