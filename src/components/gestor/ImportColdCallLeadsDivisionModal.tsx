@@ -1,5 +1,4 @@
 import React, { useMemo, useState, useEffect, useCallback } from 'react';
-import * as XLSX from 'xlsx';
 import { UploadCloud, Loader2, CheckCircle2, AlertTriangle, Save, Users, ShieldBan, FileSpreadsheet } from 'lucide-react';
 import {
   Dialog,
@@ -232,6 +231,7 @@ const ImportColdCallLeadsDivisionModal: React.FC<ImportColdCallLeadsDivisionModa
   };
 
   const readSpreadsheet = async (file: File): Promise<string> => {
+    const XLSX = await import('xlsx');
     const buffer = await file.arrayBuffer();
     const workbook = XLSX.read(buffer, { type: 'array' });
     const sheet = workbook.Sheets[workbook.SheetNames[0]];

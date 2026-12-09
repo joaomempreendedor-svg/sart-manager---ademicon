@@ -1,4 +1,4 @@
-import * as XLSX from 'xlsx';
+import type { WorkBook } from 'xlsx';
 import type { Commission, InstallmentStatus } from '@/types';
 import { normalizeImportKey, parseImportDate, parseImportMoney } from '@/lib/commissionImport';
 import { getOverallStatus } from '@/utils/commissionUtils';
@@ -67,11 +67,13 @@ export type ParseCommissionPaymentResult = {
 };
 
 /** Lê o relatório de pagamentos do outro sistema e agrupa linhas repetidas da mesma venda/parcela. */
-export const parseCommissionPaymentWorkbook = (workbook: XLSX.WorkBook): ParseCommissionPaymentResult => {
+export const parseCommissionPaymentWorkbook = async (workbook: WorkBook): Promise<ParseCommissionPaymentResult> => {
   const sheet = workbook.Sheets[workbook.SheetNames[0]];
   const empty: ParseCommissionPaymentResult = { rows: [], ignoredRows: 0 };
   if (!sheet) return empty;
 
+  // xlsx sob demanda: só baixa quando um relatório é realmente importado.
+  const XLSX = await import('xlsx');
   const json = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { defval: '', raw: true });
   if (!json.length) return empty;
 

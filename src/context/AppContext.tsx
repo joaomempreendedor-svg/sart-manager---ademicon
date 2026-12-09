@@ -322,7 +322,13 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         const effectiveGestorId = JOAO_GESTOR_AUTH_ID;
         setCrmOwnerUserId(effectiveGestorId);
 
-        await fetchAppConfig(effectiveGestorId);
+        // Configuração e comissões em paralelo com as demais tabelas (antes eram
+        // buscadas em sequência, segurando a liberação das telas).
+        const configPromise = fetchAppConfig(effectiveGestorId);
+        const commissionsPromise = refetchCommissions();
+        // Evita rejeição não tratada caso uma das tabelas abaixo falhe antes do await final.
+        configPromise.catch(() => undefined);
+        commissionsPromise.catch(() => undefined);
 
         const safeFetch = async (table: string, options: any = {}) => {
           try {
@@ -430,7 +436,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         if (!coldCallLogsRes.error) setColdCallLogs((coldCallLogsRes.data || []) as ColdCallLog[]);
         if (!coldCallConsultantsRes.error) setColdCallConsultants((coldCallConsultantsRes.data || []) as ColdCallConsultant[]);
 
-        refetchCommissions();
+        await Promise.all([configPromise, commissionsPromise]);
       } catch (error: any) {
         console.error(`Erro crítico ao carregar dados: ${error.message}`);
         resetLocalState();

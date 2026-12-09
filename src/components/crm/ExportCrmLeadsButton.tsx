@@ -1,5 +1,4 @@
 import React from 'react';
-import * as XLSX from 'xlsx';
 import { Download } from 'lucide-react';
 import { CrmLead } from '@/types'; // Removido CrmField, CrmStage, TeamMember
 import toast from 'react-hot-toast';
@@ -13,7 +12,7 @@ const ExportCrmLeadsButton: React.FC<ExportCrmLeadsButtonProps> = ({
   leads,
   fileName = 'leads_crm',
 }) => {
-  const handleExport = () => {
+  const handleExport = async () => {
     if (leads.length === 0) {
       toast.info('Não há leads para exportar.');
       return;
@@ -35,6 +34,7 @@ const ExportCrmLeadsButton: React.FC<ExportCrmLeadsButtonProps> = ({
       return row;
     });
 
+    const XLSX = await import('xlsx');
     const worksheet = XLSX.utils.json_to_sheet(dataToExport, { header: headers });
     const workbook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(workbook, worksheet, 'Leads CRM');

@@ -1,4 +1,4 @@
-import * as XLSX from 'xlsx';
+import type { WorkBook } from 'xlsx';
 import { canonicalizePointOfSale } from '@/lib/pointOfSale';
 import { COMMISSION_TAX_MULTIPLIER, COMMISSION_TAX_RATE } from '@/lib/commissionTax';
 import type { Commission, InstallmentInfo } from '@/types';
@@ -86,11 +86,13 @@ const toIsoDate = (date: Date) => {
 export const parseImportDate = (raw: unknown): string => {
   if (raw instanceof Date && !Number.isNaN(raw.getTime())) return toIsoDate(raw);
   if (typeof raw === 'number' && raw > 0) {
-    const parsed = XLSX.SSF.parse_date_code(raw);
-    if (parsed) {
-      const m = String(parsed.m).padStart(2, '0');
-      const d = String(parsed.d).padStart(2, '0');
-      return `${parsed.y}-${m}-${d}`;
+    // Serial do Excel (dias desde 30/12/1899) — evita carregar o xlsx só por isto.
+    const serialDate = new Date(Date.UTC(1899, 11, 30) + Math.floor(raw) * 86400000);
+    if (!Number.isNaN(serialDate.getTime())) {
+      const y = serialDate.getUTCFullYear();
+      const m = String(serialDate.getUTCMonth() + 1).padStart(2, '0');
+      const d = String(serialDate.getUTCDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
     }
   }
   const text = String(raw ?? '').trim();
@@ -184,13 +186,15 @@ export type CommissionImportResult = {
   skippedUnpaid: number;
 };
 
-export const parseCommissionWorkbook = (
-  workbook: XLSX.WorkBook,
+export const parseCommissionWorkbook = async (
+  workbook: WorkBook,
   savedCodeMap: Record<string, string> = {},
-): CommissionImportResult => {
+): Promise<CommissionImportResult> => {
   const empty: CommissionImportResult = { rows: [], skippedUnpaid: 0 };
   const sheet = workbook.Sheets[workbook.SheetNames[0]];
   if (!sheet) return empty;
+  // xlsx sob demanda: só baixa quando uma planilha é realmente importada.
+  const XLSX = await import('xlsx');
   const json = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { defval: '', raw: true });
   if (!json.length) return empty;
   const headers = Object.keys(json[0] || {});

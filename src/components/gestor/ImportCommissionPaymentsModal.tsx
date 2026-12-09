@@ -1,5 +1,4 @@
 import React, { useMemo, useState } from 'react';
-import * as XLSX from 'xlsx';
 import { AlertTriangle, Banknote, CheckCircle2, FileSpreadsheet, ListChecks, Loader2, Search, UploadCloud, XCircle } from 'lucide-react';
 import {
   Dialog,
@@ -203,8 +202,9 @@ const ImportCommissionPaymentsModal = ({
     setIsProcessing(true);
     try {
       const buffer = await file.arrayBuffer();
+      const XLSX = await import('xlsx');
       const workbook = XLSX.read(buffer, { type: 'array', cellDates: true });
-      const { rows: parsed, ignoredRows: ignored } = parseCommissionPaymentWorkbook(workbook);
+      const { rows: parsed, ignoredRows: ignored } = await parseCommissionPaymentWorkbook(workbook);
 
       if (!parsed.length) {
         toast.error('Nenhuma parcela de pagamento encontrada. Verifique se o relatório tem Grupo, Cota e Parcela.');

@@ -34,6 +34,9 @@ export async function getAllFromTable(
 
     if (!data?.length) break;
     allData = [...allData, ...data];
+    // Página menor que o limite = última página; sem isto cada tabela fazia
+    // uma requisição extra vazia (28 requisições desnecessárias no login).
+    if (data.length < pageSize) break;
     page++;
   }
   // To maintain compatibility with Promise.all structure that expects { data, error }

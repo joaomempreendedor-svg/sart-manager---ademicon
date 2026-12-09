@@ -2,7 +2,6 @@ import React, { useState, useMemo } from 'react';
 import { useApp } from '@/context/AppContext';
 import { useAuth } from '@/context/AuthContext';
 import { Loader2, DollarSign, Calendar, Users, Hash, Filter, RotateCcw, Download, BarChart3 } from 'lucide-react';
-import * as XLSX from 'xlsx';
 
 const formatCurrency = (value: number) => {
   return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(value);
@@ -53,7 +52,7 @@ const ConsultorSalesReports = () => {
 
   const hasActiveFilters = filterSaleDateStart || filterSaleDateEnd;
 
-  const handleExportToExcel = () => {
+  const handleExportToExcel = async () => {
     if (consultantSales.length === 0) {
       alert("Não há vendas para exportar.");
       return;
@@ -67,6 +66,7 @@ const ConsultorSalesReports = () => {
       'Valor Vendido': lead.sold_credit_value || 0,
     }));
 
+    const XLSX = await import('xlsx');
     const worksheet = XLSX.utils.json_to_sheet(dataToExport);
     const workbook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(workbook, worksheet, "Relatorio_Vendas");

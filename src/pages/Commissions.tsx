@@ -4,7 +4,6 @@ import { useAuth } from '@/context/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
 import { BlackFridayCondition, Commission, CommissionStatus, CommissionRule, InstallmentStatus, InstallmentInfo, CommissionReport, CutoffPeriod } from '@/types';
 import { Trash2, Search, DollarSign, Calendar, Calculator, Save, Table as TableIcon, Car, Home, ChevronDown, MapPin, Percent, Filter, XCircle, Crown, Plus, Wand2, Loader2, FileText, Download, CheckCircle2 as MarkAllPaidIcon, Edit2, CalendarCheck, TrendingUp, Settings2, AlertTriangle, Link, Copy, Upload, Paperclip, Eye } from 'lucide-react';
-import * as XLSX from 'xlsx';
 import toast from 'react-hot-toast';
 import { EditCommissionModal } from '@/components/EditCommissionModal';
 import { MarkInstallmentRangeModal } from '@/components/MarkInstallmentRangeModal';
@@ -1209,7 +1208,7 @@ export const Commissions = () => {
     });
   };
 
-  const handleExportToExcel = () => {
+  const handleExportToExcel = async () => {
     if (!reportData || reportData.detailedInstallments.length === 0) {
       alert('Não há dados para exportar. Gere um relatório primeiro.');
       return;
@@ -1232,6 +1231,7 @@ export const Commissions = () => {
       'Valor (Anjo)': item.values.angel,
     }));
 
+    const XLSX = await import('xlsx');
     const worksheet = XLSX.utils.json_to_sheet(dataToExport);
     const currencyFormat = 'R$ #,##0.00';
     const currencyCols = ['B', 'L', 'M', 'N'];
@@ -1336,6 +1336,7 @@ export const Commissions = () => {
       const fileBase = getHistoryExportFileBase();
 
       if (historyExportFormat === 'xlsx') {
+        const XLSX = await import('xlsx');
         const worksheet = XLSX.utils.json_to_sheet(dataToExport);
         worksheet['!cols'] = [
           { wch: 14 },

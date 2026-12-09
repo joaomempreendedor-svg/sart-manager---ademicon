@@ -1,5 +1,4 @@
 import React, { useMemo, useState } from 'react';
-import * as XLSX from 'xlsx';
 import { AlertTriangle, CheckCircle2, FileSpreadsheet, Loader2, Plus, Trash2, UploadCloud, FileDown, Users } from 'lucide-react';
 import {
   Dialog,
@@ -133,8 +132,9 @@ const ImportCommissionsModal = ({
     setIsProcessing(true);
     try {
       const buffer = await file.arrayBuffer();
+      const XLSX = await import('xlsx');
       const workbook = XLSX.read(buffer, { type: 'array', cellDates: true });
-      const { rows: parsed, skippedUnpaid: unpaidCount } = parseCommissionWorkbook(workbook, readSavedCodeMap());
+      const { rows: parsed, skippedUnpaid: unpaidCount } = await parseCommissionWorkbook(workbook, readSavedCodeMap());
       setSkippedUnpaid(unpaidCount);
       if (!parsed.length) {
         toast.error(
@@ -156,14 +156,15 @@ const ImportCommissionsModal = ({
     }
   };
 
-  const handlePastedData = () => {
+  const handlePastedData = async () => {
     if (!pastedData.trim()) {
       toast.error('Cole os dados da planilha antes de processar.');
       return;
     }
     try {
+      const XLSX = await import('xlsx');
       const workbook = XLSX.read(pastedData, { type: 'string' });
-      const { rows: parsed, skippedUnpaid: unpaidCount } = parseCommissionWorkbook(workbook, readSavedCodeMap());
+      const { rows: parsed, skippedUnpaid: unpaidCount } = await parseCommissionWorkbook(workbook, readSavedCodeMap());
       setSkippedUnpaid(unpaidCount);
       if (!parsed.length) {
         toast.error(
@@ -226,7 +227,8 @@ const ImportCommissionsModal = ({
     }
   };
 
-  const handleDownloadTemplate = () => {
+  const handleDownloadTemplate = async () => {
+    const XLSX = await import('xlsx');
     const worksheet = XLSX.utils.json_to_sheet([
       {
         Cliente: 'João da Silva',

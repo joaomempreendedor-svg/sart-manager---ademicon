@@ -1,64 +1,80 @@
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
 import { HashRouter, Navigate, Routes, Route } from 'react-router-dom';
+import { Loader2 } from 'lucide-react';
 import { AppProvider } from '@/context/AppContext';
 import { AuthProvider } from '@/context/AuthContext';
 import { Toaster } from '@/components/ui/sonner';
 import ToastProvider from '@/components/ToastProvider';
-import { BirthdayReminderModal } from '@/components/BirthdayReminderModal';
 
 import { GestorLayout } from '@/components/GestorLayout';
 import { ProtectedLayout } from '@/layouts/ProtectedLayout';
 import { SecretariaLayout } from '@/layouts/SecretariaLayout';
 import { ConsultorLayout } from '@/components/ConsultorLayout';
 
-import { Login } from '@/pages/Login';
-import { Register } from '@/pages/Register';
-import { Profile } from '@/pages/Profile';
-import { UpdatePassword } from '@/pages/UpdatePassword';
-import { PublicOnboarding } from '@/pages/PublicOnboarding';
-import { Home } from '@/pages/Home';
-import { PendingApproval } from '@/pages/PendingApproval';
-import { PublicForm } from '@/pages/PublicForm';
-import { PublicProcessView } from '@/pages/PublicProcessView';
-import PublicDailyMetrics from '@/pages/PublicDailyMetrics';
-import PublicCommissionConference from '@/pages/PublicCommissionConference';
-import PublicColdCall from '@/pages/PublicColdCall';
-import PublicColdCallTV from '@/pages/PublicColdCallTV';
+/**
+ * Telas carregadas sob demanda (code splitting): o login e os links públicos
+ * não baixam mais o sistema inteiro — cada página só carrega quando é aberta.
+ * Nenhuma funcionalidade foi removida, só o carregamento foi dividido.
+ */
+const BirthdayReminderModal = lazy(() =>
+  import('@/components/BirthdayReminderModal').then(m => ({ default: m.BirthdayReminderModal })),
+);
 
-import { Dashboard } from '@/pages/Dashboard';
-import { CandidateDetail } from '@/pages/CandidateDetail';
-import { Commissions } from '@/pages/Commissions';
-import { WalletClients } from '@/pages/WalletClients';
-import { Feedbacks } from '@/pages/Feedbacks';
-import { OnlineOnboarding } from '@/pages/OnlineOnboarding';
-import { FinancialPanel } from '@/pages/FinancialPanel';
-import { FormCadastros } from '@/pages/gestor/FormSubmissions';
-import { DailyChecklistConfig } from '@/pages/gestor/DailyChecklistConfig';
-import HiringMetrics from '@/pages/gestor/HiringMetrics';
-import HiringPipeline from '@/pages/gestor/HiringPipeline';
-import HiringPipelineConfig from '@/pages/gestor/HiringPipelineConfig';
-import { Processos } from '@/pages/gestor/Processos';
-import { TeamInfoCenter } from '@/pages/gestor/TeamInfoCenter';
-import GestorTasksPage from '@/pages/gestor/GestorTasksPage';
-import SecretariaTasksConfig from '@/pages/gestor/SecretariaTasksConfig';
-import Contratos from '@/pages/gestor/Contratos';
-import DailyMetricsConfig from '@/pages/gestor/MetricsConfig';
-import ColdCallMetricsPage from '@/pages/gestor/ColdCallMetricsPage';
+const Login = lazy(() => import('@/pages/Login').then(m => ({ default: m.Login })));
+const Register = lazy(() => import('@/pages/Register').then(m => ({ default: m.Register })));
+const Profile = lazy(() => import('@/pages/Profile').then(m => ({ default: m.Profile })));
+const UpdatePassword = lazy(() => import('@/pages/UpdatePassword').then(m => ({ default: m.UpdatePassword })));
+const PublicOnboarding = lazy(() => import('@/pages/PublicOnboarding').then(m => ({ default: m.PublicOnboarding })));
+const Home = lazy(() => import('@/pages/Home').then(m => ({ default: m.Home })));
+const PendingApproval = lazy(() => import('@/pages/PendingApproval').then(m => ({ default: m.PendingApproval })));
+const PublicForm = lazy(() => import('@/pages/PublicForm').then(m => ({ default: m.PublicForm })));
+const PublicProcessView = lazy(() => import('@/pages/PublicProcessView').then(m => ({ default: m.PublicProcessView })));
+const PublicDailyMetrics = lazy(() => import('@/pages/PublicDailyMetrics'));
+const PublicCommissionConference = lazy(() => import('@/pages/PublicCommissionConference'));
+const PublicColdCall = lazy(() => import('@/pages/PublicColdCall'));
+const PublicColdCallTV = lazy(() => import('@/pages/PublicColdCallTV'));
 
-import { SecretariaDashboard } from '@/pages/secretaria/SecretariaDashboard';
-import { SecretariaDailyChecklist } from '@/pages/secretaria/SecretariaDailyChecklist';
-import { SecretariaAgenda } from '@/pages/secretaria/SecretariaAgenda';
+const Dashboard = lazy(() => import('@/pages/Dashboard').then(m => ({ default: m.Dashboard })));
+const CandidateDetail = lazy(() => import('@/pages/CandidateDetail').then(m => ({ default: m.CandidateDetail })));
+const Commissions = lazy(() => import('@/pages/Commissions').then(m => ({ default: m.Commissions })));
+const WalletClients = lazy(() => import('@/pages/WalletClients').then(m => ({ default: m.WalletClients })));
+const Feedbacks = lazy(() => import('@/pages/Feedbacks').then(m => ({ default: m.Feedbacks })));
+const OnlineOnboarding = lazy(() => import('@/pages/OnlineOnboarding').then(m => ({ default: m.OnlineOnboarding })));
+const FinancialPanel = lazy(() => import('@/pages/FinancialPanel').then(m => ({ default: m.FinancialPanel })));
+const FormCadastros = lazy(() => import('@/pages/gestor/FormSubmissions').then(m => ({ default: m.FormCadastros })));
+const DailyChecklistConfig = lazy(() => import('@/pages/gestor/DailyChecklistConfig').then(m => ({ default: m.DailyChecklistConfig })));
+const HiringMetrics = lazy(() => import('@/pages/gestor/HiringMetrics'));
+const HiringPipeline = lazy(() => import('@/pages/gestor/HiringPipeline'));
+const HiringPipelineConfig = lazy(() => import('@/pages/gestor/HiringPipelineConfig'));
+const Processos = lazy(() => import('@/pages/gestor/Processos').then(m => ({ default: m.Processos })));
+const TeamInfoCenter = lazy(() => import('@/pages/gestor/TeamInfoCenter').then(m => ({ default: m.TeamInfoCenter })));
+const GestorTasksPage = lazy(() => import('@/pages/gestor/GestorTasksPage'));
+const SecretariaTasksConfig = lazy(() => import('@/pages/gestor/SecretariaTasksConfig'));
+const Contratos = lazy(() => import('@/pages/gestor/Contratos'));
+const DailyMetricsConfig = lazy(() => import('@/pages/gestor/MetricsConfig'));
+const ColdCallMetricsPage = lazy(() => import('@/pages/gestor/ColdCallMetricsPage'));
 
-import ConsultorDashboard from '@/pages/consultor/Dashboard';
-import ConsultorCrm from '@/pages/consultor/Crm';
-import ConsultorColdCall from '@/pages/consultor/ColdCallPage';
-import ConsultorDailyChecklist from '@/pages/consultor/DailyChecklist';
-import ConsultorMaterials from '@/pages/Materials';
-import ConsultorSalesReports from '@/pages/consultor/ConsultorSalesReports';
-import DailyMetricsPage from '@/pages/consultor/DailyMetrics';
+const SecretariaDashboard = lazy(() => import('@/pages/secretaria/SecretariaDashboard').then(m => ({ default: m.SecretariaDashboard })));
+const SecretariaDailyChecklist = lazy(() => import('@/pages/secretaria/SecretariaDailyChecklist').then(m => ({ default: m.SecretariaDailyChecklist })));
+const SecretariaAgenda = lazy(() => import('@/pages/secretaria/SecretariaAgenda').then(m => ({ default: m.SecretariaAgenda })));
+
+const ConsultorDashboard = lazy(() => import('@/pages/consultor/Dashboard'));
+const ConsultorCrm = lazy(() => import('@/pages/consultor/Crm'));
+const ConsultorColdCall = lazy(() => import('@/pages/consultor/ColdCallPage'));
+const ConsultorDailyChecklist = lazy(() => import('@/pages/consultor/DailyChecklist'));
+const ConsultorMaterials = lazy(() => import('@/pages/Materials'));
+const ConsultorSalesReports = lazy(() => import('@/pages/consultor/ConsultorSalesReports'));
+const DailyMetricsPage = lazy(() => import('@/pages/consultor/DailyMetrics'));
+
+const RouteFallback = () => (
+  <div className="flex min-h-[50vh] items-center justify-center">
+    <Loader2 className="h-8 w-8 animate-spin text-brand-600" />
+  </div>
+);
 
 const AppRoutes = () => {
   return (
+    <Suspense fallback={<RouteFallback />}>
     <Routes>
       <Route path="/login" element={<Login />} />
       <Route path="/register" element={<Register />} />
@@ -132,6 +148,7 @@ const AppRoutes = () => {
         <Route path="/profile" element={<Profile />} />
       </Route>
     </Routes>
+    </Suspense>
   );
 };
 
@@ -142,7 +159,9 @@ const App = () => {
         <AppProvider>
           <Toaster />
           <ToastProvider />
-          <BirthdayReminderModal />
+          <Suspense fallback={null}>
+            <BirthdayReminderModal />
+          </Suspense>
           <AppRoutes />
         </AppProvider>
       </AuthProvider>
