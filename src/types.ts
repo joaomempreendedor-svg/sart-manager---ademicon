@@ -573,6 +573,22 @@ export interface MetricLog {
   created_at: string;
 }
 
+/** Modelo de meta do consultor (configuração): Ouro, Prata ou Bronze. */
+export type MetricGoalTier = 'ouro' | 'prata' | 'bronze';
+
+/** Valores do modelo para uma métrica, como texto canônico (R$ sem máscara). */
+export interface MetricGoalModelMetric {
+  daily: string;
+  weekly: string;
+  monthly: string;
+}
+
+/** Modelos por tier × métrica (chave: daily_metrics_config.id). */
+export type MetricGoalModels = Record<MetricGoalTier, Record<string, MetricGoalModelMetric>>;
+
+/** Consultor do link público (public_metric_consultants.id) → modelo aplicado. */
+export type ConsultantGoalTiers = Record<string, MetricGoalTier>;
+
 export interface DailyMetricConfig {
   id: string;
   user_id: string;
@@ -735,6 +751,9 @@ export interface AppContextType {
   commissions: Commission[];
   blackFridayCondition: BlackFridayCondition | null;
   updateBlackFridayCondition: (condition: BlackFridayCondition | null) => void;
+  metricGoalModels: MetricGoalModels;
+  consultantGoalTiers: ConsultantGoalTiers;
+  updateMetricGoalModels: (models: MetricGoalModels, consultantTiers: ConsultantGoalTiers) => void;
   walletClients: WalletClient[];
   updateWalletClient: (client: WalletClient) => void;
   teamStructures: TeamStructure[];

@@ -67,6 +67,25 @@ const formatDateBR = (isoDate: string) =>
 const formatDateShort = (isoDate: string) =>
   new Date(`${isoDate}T12:00:00`).toLocaleDateString('pt-BR');
 
+type PeriodMode = 'monthly' | 'weekly' | 'daily';
+
+const toLocalISODate = (date: Date) =>
+  `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+
+const shiftISODate = (isoDate: string, days: number) => {
+  const date = new Date(`${isoDate}T12:00:00`);
+  date.setDate(date.getDate() + days);
+  return toLocalISODate(date);
+};
+
+/** Segunda-feira da semana que contém a data informada. */
+const getWeekStart = (isoDate: string) => {
+  const date = new Date(`${isoDate}T12:00:00`);
+  const mondayOffset = (date.getDay() + 6) % 7;
+  date.setDate(date.getDate() - mondayOffset);
+  return toLocalISODate(date);
+};
+
 const formatPhone = (phone?: string | null) => {
   const digits = (phone || '').replace(/\D/g, '');
   if (digits.length === 11) return `(${digits.slice(0, 2)}) ${digits.slice(2, 7)}-${digits.slice(7)}`;
@@ -90,7 +109,11 @@ const DailyMetricsDetail = () => {
   const { dailyMetricsConfig } = useApp();
 
   const todayMonth = useMemo(() => new Date().toISOString().slice(0, 7), []);
+  const todayISO = useMemo(() => toLocalISODate(new Date()), []);
+  const [periodMode, setPeriodMode] = useState<PeriodMode>('monthly');
   const [selectedMonth, setSelectedMonth] = useState(todayMonth);
+  const [selectedWeekRef, setSelectedWeekRef] = useState(todayISO);
+  const [selectedDay, setSelectedDay] = useState(todayISO);
   const [selectedConsultantId, setSelectedConsultantId] = useState('all');
 
   const [consultants, setConsultants] = useState<PublicMetricConsultant[]>([]);
@@ -108,14 +131,31 @@ const DailyMetricsDetail = () => {
   );
   const configIds = useMemo(() => configs.map(config => config.id), [configs]);
 
-  const { monthStart, monthEnd } = useMemo(() => {
+  const { periodStart, periodEnd, rangeLabel } = useMemo(() => {
+    if (periodMode === 'weekly') {
+      const start = getWeekStart(selectedWeekRef);
+      const end = shiftISODate(start, 6);
+      return {
+        periodStart: start,
+        periodEnd: end,
+        rangeLabel: `Semana de ${formatDateShort(start)} a ${formatDateShort(end)}`,
+      };
+    }
+    if (periodMode === 'daily') {
+      return {
+        periodStart: selectedDay,
+        periodEnd: selectedDay,
+        rangeLabel: formatDateBR(selectedDay),
+      };
+    }
     const [year, month] = selectedMonth.split('-').map(Number);
     const lastDay = new Date(year, month, 0).getDate();
     return {
-      monthStart: `${selectedMonth}-01`,
-      monthEnd: `${selectedMonth}-${String(lastDay).padStart(2, '0')}`,
+      periodStart: `${selectedMonth}-01`,
+      periodEnd: `${selectedMonth}-${String(lastDay).padStart(2, '0')}`,
+      rangeLabel: new Date(`${selectedMonth}-02T12:00:00`).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' }),
     };
-  }, [selectedMonth]);
+  }, [periodMode, selectedMonth, selectedWeekRef, selectedDay]);
 
   const loadData = useCallback(async () => {
     if (!user) return;
@@ -137,15 +177,15 @@ const DailyMetricsDetail = () => {
           .from('public_metric_indications')
           .select('*')
           .eq('user_id', user.id)
-          .gte('entry_date', monthStart)
-          .lte('entry_date', monthEnd)
+          .gte('entry_date', periodStart)
+          .lte('entry_date', periodEnd)
           .order('entry_date', { ascending: false }),
         supabase
           .from('public_metric_proposals')
           .select('*')
           .eq('user_id', user.id)
-          .gte('entry_date', monthStart)
-          .lte('entry_date', monthEnd)
+          .gte('entry_date', periodStart)
+          .lte('entry_date', periodEnd)
           .order('entry_date', { ascending: false }),
       ]);
 
@@ -160,8 +200,8 @@ const DailyMetricsDetail = () => {
           .from('public_metric_entries')
           .select('*')
           .in('metric_config_id', configIds)
-          .gte('entry_date', monthStart)
-          .lte('entry_date', monthEnd)
+          .gte('entry_date', periodStart)
+          .lte('entry_date', periodEnd)
           .order('entry_date', { ascending: false });
         if (error) throw error;
         setEntries(data || []);
@@ -174,7 +214,7 @@ const DailyMetricsDetail = () => {
     } finally {
       setIsLoading(false);
     }
-  }, [user, configIds, monthStart, monthEnd]);
+  }, [user, configIds, periodStart, periodEnd]);
 
   useEffect(() => {
     loadData();
@@ -225,7 +265,7 @@ const DailyMetricsDetail = () => {
 
   const selectedConsultant = consultants.find(c => c.id === selectedConsultantId);
 
-  /** Ficha do consultor selecionado: total × meta de cada métrica no mês. */
+  /** Ficha do consultor selecionado: total × meta de cada métrica no período. */
   const consultantMetricCards = useMemo(() => {
     if (!selectedConsultant) return [];
     return configs.map(config => {
@@ -234,7 +274,19 @@ const DailyMetricsDetail = () => {
       );
       const total = consultantEntries.reduce((sum, e) => sum + (Number(e.value) || 0), 0);
       const targetRow = targets.find(t => t.consultant_id === selectedConsultant.id && t.metric_config_id === config.id);
-      const target = (targetRow?.target_value ?? 0) > 0 ? Number(targetRow?.target_value) : (config.target_value || 0);
+      // Meta do período: individual (diária/semanal/mensal) quando definida,
+      // senão a meta geral da métrica para o mesmo período.
+      const individualTarget = periodMode === 'weekly'
+        ? Number(targetRow?.weekly_target_value || 0)
+        : periodMode === 'daily'
+          ? Number(targetRow?.daily_target_value || 0)
+          : Number(targetRow?.target_value || 0);
+      const generalTarget = periodMode === 'weekly'
+        ? (config.weekly_target_value || 0)
+        : periodMode === 'daily'
+          ? 0
+          : (config.target_value || 0);
+      const target = individualTarget > 0 ? individualTarget : generalTarget;
       const daysWithEntry = new Set(consultantEntries.map(e => e.entry_date)).size;
       const bestDay = consultantEntries.reduce((max, e) => Math.max(max, Number(e.value) || 0), 0);
       return {
@@ -247,9 +299,9 @@ const DailyMetricsDetail = () => {
         bestDay,
       };
     });
-  }, [selectedConsultant, configs, entries, targets]);
+  }, [selectedConsultant, configs, entries, targets, periodMode]);
 
-  /** Dia a dia do consultor selecionado no mês. */
+  /** Dia a dia do consultor selecionado no período. */
   const consultantDailyRows = useMemo(() => {
     if (!selectedConsultant) return [];
     const consultantEntries = entries.filter(e => e.consultant_id === selectedConsultant.id);
@@ -290,7 +342,7 @@ const DailyMetricsDetail = () => {
             Métricas Diárias — detalhe por consultor
           </h1>
           <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-            Totais, metas, dia a dia, indicações e propostas de cada consultor no mês selecionado.
+            Totais, metas, dia a dia, indicações e propostas de cada consultor no período selecionado.
           </p>
         </div>
         <Button variant="outline" onClick={loadData} disabled={isLoading} className="shrink-0">
@@ -300,18 +352,74 @@ const DailyMetricsDetail = () => {
       </div>
 
       <Card>
-        <CardContent className="grid gap-4 pt-6 sm:grid-cols-2 lg:max-w-2xl">
-          <div className="space-y-2">
-            <Label htmlFor="detailMonth" className="flex items-center gap-1.5">
-              <CalendarDays className="h-4 w-4" /> Mês
-            </Label>
-            <Input
-              id="detailMonth"
-              type="month"
-              value={selectedMonth}
-              onChange={e => setSelectedMonth(e.target.value || todayMonth)}
-            />
+        <CardContent className="space-y-4 pt-6">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-sm font-medium text-gray-500 dark:text-gray-400">Período:</span>
+            <div className="flex rounded-lg bg-gray-100 p-1 dark:bg-slate-700">
+              {([
+                { mode: 'monthly', label: 'Mês' },
+                { mode: 'weekly', label: 'Semana' },
+                { mode: 'daily', label: 'Dia' },
+              ] as { mode: PeriodMode; label: string }[]).map(option => (
+                <button
+                  key={option.mode}
+                  type="button"
+                  onClick={() => setPeriodMode(option.mode)}
+                  className={`rounded-md px-3 py-1.5 text-sm font-medium transition ${
+                    periodMode === option.mode
+                      ? 'bg-white text-brand-700 shadow-sm dark:bg-slate-900 dark:text-brand-300'
+                      : 'text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200'
+                  }`}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+            <span className="text-sm font-medium capitalize text-gray-700 dark:text-gray-200">{rangeLabel}</span>
           </div>
+          <div className="grid gap-4 sm:grid-cols-2 lg:max-w-2xl">
+          {periodMode === 'monthly' && (
+            <div className="space-y-2">
+              <Label htmlFor="detailMonth" className="flex items-center gap-1.5">
+                <CalendarDays className="h-4 w-4" /> Mês
+              </Label>
+              <Input
+                id="detailMonth"
+                type="month"
+                value={selectedMonth}
+                onChange={e => setSelectedMonth(e.target.value || todayMonth)}
+              />
+            </div>
+          )}
+          {periodMode === 'weekly' && (
+            <div className="space-y-2">
+              <Label htmlFor="detailWeek" className="flex items-center gap-1.5">
+                <CalendarDays className="h-4 w-4" /> Semana (escolha qualquer dia dela)
+              </Label>
+              <Input
+                id="detailWeek"
+                type="date"
+                value={selectedWeekRef}
+                onChange={e => setSelectedWeekRef(e.target.value || todayISO)}
+              />
+              <p className="text-xs text-gray-500 dark:text-gray-400">
+                {formatDateShort(periodStart)} a {formatDateShort(periodEnd)}
+              </p>
+            </div>
+          )}
+          {periodMode === 'daily' && (
+            <div className="space-y-2">
+              <Label htmlFor="detailDay" className="flex items-center gap-1.5">
+                <CalendarDays className="h-4 w-4" /> Dia
+              </Label>
+              <Input
+                id="detailDay"
+                type="date"
+                value={selectedDay}
+                onChange={e => setSelectedDay(e.target.value || todayISO)}
+              />
+            </div>
+          )}
           <div className="space-y-2">
             <Label htmlFor="detailConsultant" className="flex items-center gap-1.5">
               <Users className="h-4 w-4" /> Consultor
@@ -329,6 +437,7 @@ const DailyMetricsDetail = () => {
                 ))}
               </SelectContent>
             </Select>
+          </div>
           </div>
         </CardContent>
       </Card>
@@ -356,7 +465,7 @@ const DailyMetricsDetail = () => {
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
                 <Users className="h-5 w-5 text-brand-600" />
-                Resumo por consultor — {new Date(`${selectedMonth}-02T12:00:00`).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' })}
+                Resumo por consultor — <span className="capitalize">{rangeLabel}</span>
               </CardTitle>
               <CardDescription>
                 Clique em um consultor para abrir a ficha detalhada. Os valores seguem as mesmas unidades do lançamento.
@@ -439,7 +548,7 @@ const DailyMetricsDetail = () => {
                     <Target className="h-5 w-5 text-brand-600" />
                     Ficha de {selectedConsultant.name}
                   </CardTitle>
-                  <CardDescription>Total do mês × meta (individual quando definida, senão a meta geral da métrica).</CardDescription>
+                  <CardDescription>Total no período × meta do período (individual quando definida, senão a meta geral da métrica).</CardDescription>
                 </CardHeader>
                 <CardContent className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                   {consultantMetricCards.map(({ config, total, target, percent, daysWithEntry, averagePerDay, bestDay }) => (
@@ -472,12 +581,12 @@ const DailyMetricsDetail = () => {
                     <CalendarDays className="h-5 w-5 text-brand-600" />
                     Dia a dia
                   </CardTitle>
-                  <CardDescription>Lançamentos de {selectedConsultant.name} no mês, do mais recente para o mais antigo.</CardDescription>
+                  <CardDescription>Lançamentos de {selectedConsultant.name} no período, do mais recente para o mais antigo.</CardDescription>
                 </CardHeader>
                 <CardContent>
                   {consultantDailyRows.length === 0 ? (
                     <p className="py-6 text-center text-sm text-gray-500 dark:text-gray-400">
-                      Nenhum lançamento deste consultor no mês selecionado.
+                      Nenhum lançamento deste consultor no período selecionado.
                     </p>
                   ) : (
                     <div className="overflow-x-auto">
@@ -522,7 +631,7 @@ const DailyMetricsDetail = () => {
                   </CardHeader>
                   <CardContent>
                     {consultantIndications.length === 0 ? (
-                      <p className="py-4 text-sm text-gray-500 dark:text-gray-400">Nenhuma indicação lançada no mês.</p>
+                      <p className="py-4 text-sm text-gray-500 dark:text-gray-400">Nenhuma indicação lançada no período.</p>
                     ) : (
                       <ul className="space-y-2.5">
                         {consultantIndications.map(item => (
@@ -548,7 +657,7 @@ const DailyMetricsDetail = () => {
                   </CardHeader>
                   <CardContent>
                     {consultantProposals.length === 0 ? (
-                      <p className="py-4 text-sm text-gray-500 dark:text-gray-400">Nenhuma proposta lançada no mês.</p>
+                      <p className="py-4 text-sm text-gray-500 dark:text-gray-400">Nenhuma proposta lançada no período.</p>
                     ) : (
                       <ul className="space-y-2.5">
                         {consultantProposals.map(item => (
