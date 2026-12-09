@@ -52,6 +52,7 @@ const GestorTasksPage = lazy(() => import('@/pages/gestor/GestorTasksPage'));
 const SecretariaTasksConfig = lazy(() => import('@/pages/gestor/SecretariaTasksConfig'));
 const Contratos = lazy(() => import('@/pages/gestor/Contratos'));
 const DailyMetricsConfig = lazy(() => import('@/pages/gestor/MetricsConfig'));
+const DailyMetricsDetail = lazy(() => import('@/pages/gestor/DailyMetricsDetail'));
 const ColdCallMetricsPage = lazy(() => import('@/pages/gestor/ColdCallMetricsPage'));
 
 const SecretariaDashboard = lazy(() => import('@/pages/secretaria/SecretariaDashboard').then(m => ({ default: m.SecretariaDashboard })));
@@ -105,6 +106,7 @@ const AppRoutes = () => {
           <Route path="onboarding-admin" element={<OnlineOnboarding />} />
           <Route path="daily-checklists" element={<DailyChecklistConfig />} />
           <Route path="daily-metrics-config" element={<DailyMetricsConfig />} />
+          <Route path="daily-metrics" element={<DailyMetricsDetail />} />
           <Route path="cold-call" element={<ColdCallMetricsPage />} />
           <Route path="tasks" element={<GestorTasksPage />} />
           <Route path="secretaria-tasks" element={<SecretariaTasksConfig />} />

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Check, Copy, Edit, ExternalLink, GripVertical, PlusCircle, ShieldCheck, Target, Trash2, UserPlus, Users } from 'lucide-react';
+import { BarChart3, Check, Copy, Edit, ExternalLink, GripVertical, PlusCircle, ShieldCheck, Target, Trash2, UserPlus, Users } from 'lucide-react';
 import { DragDropContext, Droppable, Draggable, DropResult } from 'react-beautiful-dnd';
 import toast from 'react-hot-toast';
 
@@ -13,6 +13,7 @@ import { useApp } from '@/context/AppContext';
 import { useAuth } from '@/context/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
 import { DailyMetricConfig } from '@/types';
+import { Link } from 'react-router-dom';
 
 interface PublicMetricConsultant {
   id: string;
@@ -326,6 +327,11 @@ const MetricsConfig = () => {
             <a href={publicUrl} target="_blank" rel="noreferrer">
               <ExternalLink className="mr-2 h-4 w-4" /> Abrir
             </a>
+          </Button>
+          <Button variant="outline" asChild className="shrink-0">
+            <Link to="/gestor/daily-metrics">
+              <BarChart3 className="mr-2 h-4 w-4" /> Ver detalhe por consultor
+            </Link>
           </Button>
         </CardContent>
       </Card>
