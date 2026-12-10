@@ -14,7 +14,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { useApp } from '@/context/AppContext';
 import { useAuth } from '@/context/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
-import { DailyMetricConfig } from '@/types';
+import { ConsultantGoalTiers, DailyMetricConfig, MetricGoalModels, MetricGoalTier } from '@/types';
 import { EditMetricEntryModal } from '@/components/gestor/EditMetricEntryModal';
 
 class MetricsErrorBoundary extends React.Component<{ children: React.ReactNode }, { hasError: boolean; message: string }> {
@@ -259,6 +259,8 @@ const PublicDailyMetrics = () => {
   const [weekEntries, setWeekEntries] = useState<PublicMetricGoalEntry[]>([]);
   const [showGoalPanel, setShowGoalPanel] = useState(false);
   const [consultantTargets, setConsultantTargets] = useState<PublicMetricConsultantTarget[]>([]);
+  const [goalModels, setGoalModels] = useState<MetricGoalModels>({ ouro: {}, prata: {}, bronze: {} });
+  const [goalTiers, setGoalTiers] = useState<ConsultantGoalTiers>({});
   const [indications, setIndications] = useState<PublicMetricIndication[]>([]);
   const [isIndicationModalOpen, setIsIndicationModalOpen] = useState(false);
   const [indicationConsultantId, setIndicationConsultantId] = useState('');
@@ -309,11 +311,23 @@ const PublicDailyMetrics = () => {
     if (sessionStorage.getItem(`mm-manager-token-${ownerId}`)) setManagerSession(true);
   }, [ownerId]);
 
+  // Link pessoal (consultor já identificado pelo token): seleciona o nome e,
+  // uma vez por dia, abre o popup grande de metas.
+  useEffect(() => {
+    if (!ownerId || !lockedConsultant || isManager || selectedConsultantId) return;
+    setSelectedConsultantId(lockedConsultant);
+    const shownKey = `mm-goals-popup-${ownerId}-${lockedConsultant}-${getToday()}`;
+    if (!sessionStorage.getItem(shownKey)) {
+      sessionStorage.setItem(shownKey, '1');
+      setShowGoalPanel(true);
+    }
+  }, [ownerId, lockedConsultant, isManager, selectedConsultantId]);
+
   const loadPublicData = useCallback(async (showRefresh = false) => {
     if (!ownerId) return;
     if (showRefresh) setIsRefreshing(true);
 
-    const [consultantsResult, metricsResult] = await Promise.all([
+    const [consultantsResult, metricsResult, goalConfigResult] = await Promise.all([
       supabase
         .from('public_metric_consultants')
         .select('id, name, order_index, indication_token')
@@ -326,7 +340,21 @@ const PublicDailyMetrics = () => {
         .eq('user_id', ownerId)
         .eq('is_active', true)
         .order('order_index'),
+      // Modelos de meta por nível (Ouro/Prata/Bronze) definidos na configuração.
+      supabase
+        .from('app_config')
+        .select('data')
+        .eq('user_id', ownerId)
+        .maybeSingle(),
     ]);
+
+    const goalConfigData = goalConfigResult.error ? null : (goalConfigResult.data?.data as any);
+    setGoalModels({
+      ouro: goalConfigData?.metricGoalModels?.ouro || {},
+      prata: goalConfigData?.metricGoalModels?.prata || {},
+      bronze: goalConfigData?.metricGoalModels?.bronze || {},
+    });
+    setGoalTiers(goalConfigData?.consultantGoalTiers || {});
 
     if (consultantsResult.error || metricsResult.error) {
       toast.error('Não foi possível carregar este painel de métricas.');
@@ -727,6 +755,9 @@ const PublicDailyMetrics = () => {
   }, [isOnProposalsStep, selectedConsultantId, selectedDate]);
 
   const selectedConsultant = consultants.find(consultant => consultant.id === selectedConsultantId);
+  const selectedTierLabel = selectedConsultantId
+    ? ({ ouro: 'Ouro', prata: 'Prata', bronze: 'Bronze' } as Record<string, string>)[goalTiers[selectedConsultantId]] || null
+    : null;
 
   const rangeDays = useMemo(() => {
     const start = new Date(`${monthStart}T12:00:00`).getTime();
@@ -840,9 +871,16 @@ const PublicDailyMetrics = () => {
     if (!selectedConsultantId) return [];
     return metrics.map(metric => {
       const targetRow = consultantTargets.find(item => item.consultant_id === selectedConsultantId && item.metric_config_id === metric.id);
-      const target = Number(targetRow?.target_value) || 0;
-      const dailyTarget = Number(targetRow?.daily_target_value) || 0;
-      const weeklyTarget = Number(targetRow?.weekly_target_value) || 0;
+      // A meta do consultor segue o modelo (Ouro/Prata/Bronze) atribuído a ele;
+      // a meta individual gravada é o fallback. A meta geral é só da equipe.
+      const tierId = goalTiers[selectedConsultantId] as MetricGoalTier | undefined;
+      const model = tierId ? goalModels[tierId]?.[metric.id] : undefined;
+      const modelMonthly = parseInputValue(model?.monthly || '', metric.type);
+      const modelDaily = parseInputValue(model?.daily || '', metric.type);
+      const modelWeekly = parseInputValue(model?.weekly || '', metric.type);
+      const target = modelMonthly > 0 ? modelMonthly : Number(targetRow?.target_value) || 0;
+      const dailyTarget = modelDaily > 0 ? modelDaily : Number(targetRow?.daily_target_value) || 0;
+      const weeklyTarget = modelWeekly > 0 ? modelWeekly : Number(targetRow?.weekly_target_value) || 0;
       const done = goalEntries
         .filter(item => item.consultant_id === selectedConsultantId && item.metric_config_id === metric.id)
         .reduce((acc, item) => acc + (Number(item.value) || 0), 0);
@@ -852,9 +890,19 @@ const PublicDailyMetrics = () => {
       const todayDone = entries
         .filter(item => item.consultant_id === selectedConsultantId && item.metric_config_id === metric.id && item.entry_date === selectedDate)
         .reduce((acc, item) => acc + (Number(item.value) || 0), 0);
-      return { metric, target, dailyTarget, weeklyTarget, done, weekDone, todayDone, hasTarget: target > 0 };
+      return {
+        metric,
+        target,
+        dailyTarget,
+        weeklyTarget,
+        done,
+        weekDone,
+        todayDone,
+        tierLabel: tierId ? { ouro: 'Ouro', prata: 'Prata', bronze: 'Bronze' }[tierId] : null,
+        hasTarget: target > 0 || dailyTarget > 0 || weeklyTarget > 0,
+      };
     });
-  }, [metrics, consultantTargets, goalEntries, weekEntries, entries, selectedConsultantId, selectedDate]);
+  }, [metrics, consultantTargets, goalEntries, weekEntries, entries, selectedConsultantId, selectedDate, goalModels, goalTiers]);
 
   const goalPanelRows = useMemo(
     () => goalAllRows.filter(row => row.hasTarget || row.dailyTarget > 0 || row.weeklyTarget > 0),
@@ -2387,24 +2435,23 @@ const PublicDailyMetrics = () => {
         )}
       </main>
 
-      {showGoalPanel && selectedConsultantId && (
-        <div className="fixed inset-0 z-50 flex flex-col overflow-y-auto bg-slate-100 dark:bg-slate-950">
-          <div className="border-b border-slate-200 bg-white px-4 py-3 dark:border-slate-800 dark:bg-slate-900">
-            <div className="mx-auto flex max-w-3xl items-center justify-between gap-3">
-              <div>
-                <p className="text-[10px] font-medium uppercase tracking-wide text-brand-600">Suas métricas</p>
-                <h2 className="text-lg font-bold text-slate-900 dark:text-white">
-                  {selectedConsultant?.name || 'Consultor'}
-                </h2>
-                <p className="text-[11px] text-slate-500">Metas de dia, semana e mês · o que já atingiu e o que falta</p>
-              </div>
-              <Button variant="outline" size="sm" onClick={() => setShowGoalPanel(false)} className="dark:bg-slate-700 dark:text-white dark:border-slate-600">
-                <ArrowLeft className="mr-2 h-4 w-4" /> Voltar
-              </Button>
-            </div>
-          </div>
+      <Dialog open={showGoalPanel && Boolean(selectedConsultantId)} onOpenChange={open => { if (!open) setShowGoalPanel(false); }}>
+        <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-3xl">
+          <DialogHeader>
+            <DialogTitle className="text-2xl">
+              {selectedConsultant?.name || 'Consultor'}
+              {selectedTierLabel && (
+                <span className="ml-2 align-middle rounded-full bg-brand-100 px-2.5 py-1 text-xs font-bold text-brand-700 dark:bg-brand-900/40 dark:text-brand-300">
+                  Modelo {selectedTierLabel}
+                </span>
+              )}
+            </DialogTitle>
+            <DialogDescription>
+              Suas metas de dia, semana e mês · o que você precisa atingir e como está até o momento
+            </DialogDescription>
+          </DialogHeader>
 
-          <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col justify-center px-4 py-3">
+          <div>
             <div className="divide-y divide-slate-200 dark:divide-slate-800">
               {goalAllRows.map(row => {
                 const { metric } = row;
@@ -2461,18 +2508,19 @@ const PublicDailyMetrics = () => {
             )}
           </div>
 
-          <div className="sticky bottom-0 border-t border-slate-200 bg-white px-4 py-3 dark:border-slate-800 dark:bg-slate-900">
-            <div className="mx-auto max-w-3xl">
-              <Button
-                onClick={() => { setShowGoalPanel(false); setView('form'); setStep(1); }}
-                className="h-12 w-full bg-brand-600 hover:bg-brand-700 text-white"
-              >
-                Iniciar preenchimento <ArrowRight className="ml-2 h-5 w-5" />
-              </Button>
-            </div>
+          <div className="flex flex-col gap-2 pt-2 sm:flex-row">
+            <Button variant="outline" onClick={() => setShowGoalPanel(false)} className="dark:bg-slate-700 dark:text-white dark:border-slate-600">
+              <ArrowLeft className="mr-2 h-4 w-4" /> Voltar
+            </Button>
+            <Button
+              onClick={() => { setShowGoalPanel(false); setView('form'); setStep(1); }}
+              className="h-12 flex-1 bg-brand-600 hover:bg-brand-700 text-white"
+            >
+              Iniciar preenchimento <ArrowRight className="ml-2 h-5 w-5" />
+            </Button>
           </div>
-        </div>
-      )}
+        </DialogContent>
+      </Dialog>
 
       <EditMetricEntryModal
         isOpen={isEditModalOpen}
