@@ -61,6 +61,15 @@ const formatMetricValue = (config: DailyMetricConfig, rawValue: number) => {
   return new Intl.NumberFormat('pt-BR').format(rawValue);
 };
 
+/** Valor do modelo (texto canônico da configuração) na mesma unidade dos lançamentos. */
+const modelValueToStored = (metricType: DailyMetricConfig['type'], rawValue: string) => {
+  const text = String(rawValue || '').trim();
+  if (!text || !/\d/.test(text)) return 0;
+  if (metricType !== 'currency') return Math.round(Number(text));
+  const numericValue = Number(text.includes(',') ? text.replace(/\./g, '').replace(',', '.') : text);
+  return Number.isFinite(numericValue) ? Math.round(numericValue * 100) : 0;
+};
+
 const formatDateBR = (isoDate: string) =>
   new Date(`${isoDate}T12:00:00`).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', weekday: 'short' });
 
@@ -106,7 +115,7 @@ const proposalStatusClass = (status: string) => {
  */
 const DailyMetricsDetail = () => {
   const { user } = useAuth();
-  const { dailyMetricsConfig } = useApp();
+  const { dailyMetricsConfig, metricGoalModels, consultantGoalTiers } = useApp();
 
   const todayMonth = useMemo(() => new Date().toISOString().slice(0, 7), []);
   const todayISO = useMemo(() => toLocalISODate(new Date()), []);
@@ -274,23 +283,25 @@ const DailyMetricsDetail = () => {
       );
       const total = consultantEntries.reduce((sum, e) => sum + (Number(e.value) || 0), 0);
       const targetRow = targets.find(t => t.consultant_id === selectedConsultant.id && t.metric_config_id === config.id);
-      // Meta do período: individual (diária/semanal/mensal) quando definida,
-      // senão a meta geral da métrica para o mesmo período.
+      // A meta do consultor segue o modelo (Ouro/Prata/Bronze) atribuído a ele.
+      // A meta geral da métrica é da equipe e NÃO é aplicada ao indivíduo:
+      // sem modelo, vale apenas a meta individual gravada para ele.
+      const tier = consultantGoalTiers[selectedConsultant.id];
+      const modelValues = tier ? metricGoalModels[tier]?.[config.id] : undefined;
+      const modelTarget = modelValues
+        ? modelValueToStored(config.type, periodMode === 'weekly' ? modelValues.weekly : periodMode === 'daily' ? modelValues.daily : modelValues.monthly)
+        : 0;
       const individualTarget = periodMode === 'weekly'
         ? Number(targetRow?.weekly_target_value || 0)
         : periodMode === 'daily'
           ? Number(targetRow?.daily_target_value || 0)
           : Number(targetRow?.target_value || 0);
-      const generalTarget = periodMode === 'weekly'
-        ? (config.weekly_target_value || 0)
-        : periodMode === 'daily'
-          ? 0
-          : (config.target_value || 0);
-      const target = individualTarget > 0 ? individualTarget : generalTarget;
+      const target = modelTarget > 0 ? modelTarget : individualTarget;
       const daysWithEntry = new Set(consultantEntries.map(e => e.entry_date)).size;
       const bestDay = consultantEntries.reduce((max, e) => Math.max(max, Number(e.value) || 0), 0);
       return {
         config,
+        tierLabel: tier ? { ouro: 'Ouro', prata: 'Prata', bronze: 'Bronze' }[tier] : null,
         total,
         target,
         percent: target > 0 ? Math.round((total / target) * 100) : null,
@@ -299,7 +310,7 @@ const DailyMetricsDetail = () => {
         bestDay,
       };
     });
-  }, [selectedConsultant, configs, entries, targets, periodMode]);
+  }, [selectedConsultant, configs, entries, targets, periodMode, metricGoalModels, consultantGoalTiers]);
 
   /** Dia a dia do consultor selecionado no período. */
   const consultantDailyRows = useMemo(() => {
@@ -548,15 +559,15 @@ const DailyMetricsDetail = () => {
                     <Target className="h-5 w-5 text-brand-600" />
                     Ficha de {selectedConsultant.name}
                   </CardTitle>
-                  <CardDescription>Total no período × meta do período (individual quando definida, senão a meta geral da métrica).</CardDescription>
+                  <CardDescription>Total no período × meta do nível do consultor (Ouro/Prata/Bronze). A meta geral da métrica vale só para a equipe.</CardDescription>
                 </CardHeader>
                 <CardContent className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                  {consultantMetricCards.map(({ config, total, target, percent, daysWithEntry, averagePerDay, bestDay }) => (
+                  {consultantMetricCards.map(({ config, tierLabel, total, target, percent, daysWithEntry, averagePerDay, bestDay }) => (
                     <div key={config.id} className="rounded-xl border border-gray-200 p-4 dark:border-slate-700">
                       <p className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">{config.label}</p>
                       <p className="mt-1 text-xl font-bold text-gray-900 dark:text-white">{formatMetricValue(config, total)}</p>
                       <p className="text-xs text-gray-500 dark:text-gray-400">
-                        Meta: {target > 0 ? formatMetricValue(config, target) : 'não definida'}
+                        Meta: {target > 0 ? formatMetricValue(config, target) : 'não definida'}{tierLabel && <> · modelo {tierLabel}</>}
                         {percent !== null && <> · <span className="font-semibold text-brand-600">{percent}%</span></>}
                       </p>
                       {percent !== null && (
