@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { BarChart3, Check, Copy, Crown, Edit, ExternalLink, GripVertical, PlusCircle, ShieldCheck, Target, Trash2, UserPlus, Users } from 'lucide-react';
+import { BarChart3, Check, Copy, Crown, Edit, ExternalLink, GripVertical, PlusCircle, ShieldCheck, Trash2, UserPlus, Users } from 'lucide-react';
 import { DragDropContext, Droppable, Draggable, DropResult } from 'react-beautiful-dnd';
 import toast from 'react-hot-toast';
 
@@ -81,8 +81,7 @@ const MetricsConfig = () => {
   const [tokenDrafts, setTokenDrafts] = useState<Record<string, string>>({});
   const [managerPassword, setManagerPassword] = useState('');
   const [isSavingManagerPassword, setIsSavingManagerPassword] = useState(false);
-  const [targetDrafts, setTargetDrafts] = useState<Record<string, Record<string, { weekly: string; daily: string; monthly: string }>>>({});
-  const [isSavingTargets, setIsSavingTargets] = useState(false);
+  const [assigningConsultantId, setAssigningConsultantId] = useState<string | null>(null);
   const [goalModelDrafts, setGoalModelDrafts] = useState<MetricGoalModels>(emptyGoalModels);
   const [goalTierDrafts, setGoalTierDrafts] = useState<ConsultantGoalTiers>({});
   const [isApplyingGoalModel, setIsApplyingGoalModel] = useState<MetricGoalTier | null>(null);
@@ -249,98 +248,6 @@ const MetricsConfig = () => {
     toast.success('Link público copiado!');
   };
 
-  useEffect(() => {
-    if (!user) return;
-    const loadTargets = async () => {
-      const { data } = await supabase
-        .from('public_metric_consultant_targets')
-        .select('consultant_id, metric_config_id, target_value, daily_target_value, weekly_target_value')
-        .eq('user_id', user.id);
-      const map: Record<string, Record<string, { weekly: string; daily: string; monthly: string }>> = {};
-      (data || []).forEach(row => {
-        const metric = dailyMetricsConfig.find(item => item.id === row.metric_config_id);
-        const toCanonical = (stored: number) => {
-          const canonicalValue = metric?.type === 'currency' ? Number(stored) / 100 : Number(stored);
-          return canonicalValue > 0 ? String(canonicalValue) : '';
-        };
-        map[row.metric_config_id] = map[row.metric_config_id] || {};
-        map[row.metric_config_id][row.consultant_id] = {
-          weekly: toCanonical(row.weekly_target_value),
-          daily: toCanonical(row.daily_target_value),
-          monthly: toCanonical(row.target_value),
-        };
-      });
-      setTargetDrafts(map);
-    };
-    loadTargets();
-  }, [user, dailyMetricsConfig]);
-
-  const setTargetDraft = (metricId: string, consultantId: string, value: string) => {
-    setTargetDrafts(prev => {
-      const current = prev[metricId]?.[consultantId] || { weekly: '', daily: '', monthly: '' };
-      return {
-        ...prev,
-        [metricId]: {
-          ...(prev[metricId] || {}),
-          [consultantId]: { ...current, weekly: value },
-        },
-      };
-    });
-  };
-
-  const handleSaveTargets = async () => {
-    if (!user) return;
-    setIsSavingTargets(true);
-
-    const rowsToSave: Record<string, unknown>[] = [];
-    const idsToRemove: { metricId: string; consultantId: string }[] = [];
-
-    dailyMetricsConfig.forEach(metric => {
-      Object.entries(targetDrafts[metric.id] || {}).forEach(([consultantId, draft]) => {
-        // Diária/mensal vêm do modelo aplicado (ou do que já estava salvo):
-        // esta tela edita só a semanal, então as outras são preservadas.
-        const monthly = goalAmountToStored(metric.type, draft.monthly || '');
-        const weekly = goalAmountToStored(metric.type, draft.weekly);
-        const daily = goalAmountToStored(metric.type, draft.daily || '');
-        if (monthly === 0 && weekly === 0 && daily === 0) {
-          idsToRemove.push({ metricId: metric.id, consultantId });
-          return;
-        }
-        rowsToSave.push({
-          user_id: user.id,
-          consultant_id: consultantId,
-          metric_config_id: metric.id,
-          target_value: monthly,
-          weekly_target_value: weekly,
-          daily_target_value: daily,
-          updated_at: new Date().toISOString(),
-        });
-      });
-    });
-
-    if (rowsToSave.length > 0) {
-      const { error } = await supabase
-        .from('public_metric_consultant_targets')
-        .upsert(rowsToSave, { onConflict: 'consultant_id,metric_config_id' });
-      if (error) {
-        setIsSavingTargets(false);
-        toast.error('Erro ao salvar as metas. Rode o SQL da tabela antes de usar.');
-        return;
-      }
-    }
-
-    for (const item of idsToRemove) {
-      await supabase
-        .from('public_metric_consultant_targets')
-        .delete()
-        .eq('metric_config_id', item.metricId)
-        .eq('consultant_id', item.consultantId);
-    }
-
-    setIsSavingTargets(false);
-    toast.success('Metas por consultor salvas.');
-  };
-
   const setGoalModelDraft = (
     tier: MetricGoalTier,
     metricId: string,
@@ -373,13 +280,85 @@ const MetricsConfig = () => {
     });
   };
 
-  const setConsultantTier = (consultantId: string, tier: string) => {
-    setGoalTierDrafts(prev => {
-      const next = { ...prev };
-      if (tier === 'none') delete next[consultantId];
-      else next[consultantId] = tier as MetricGoalTier;
-      return next;
+  /**
+   * Grava os valores do modelo como metas individuais do consultor.
+   * Sem modelo (null): remove as metas individuais dele.
+   */
+  const applyTierToConsultant = async (consultant: PublicMetricConsultant, tier: MetricGoalTier | null) => {
+    if (!user) return;
+
+    if (!tier) {
+      const { error } = await supabase
+        .from('public_metric_consultant_targets')
+        .delete()
+        .eq('consultant_id', consultant.id);
+      if (error) throw error;
+      return;
+    }
+
+    const rowsToSave: Record<string, unknown>[] = [];
+    const metricIdsToRemove: string[] = [];
+
+    dailyMetricsConfig.forEach(metric => {
+      const model = goalModelDrafts[tier]?.[metric.id];
+      const daily = goalAmountToStored(metric.type, model?.daily || '');
+      const weekly = goalAmountToStored(metric.type, model?.weekly || '');
+      const monthly = goalAmountToStored(metric.type, model?.monthly || '');
+      if (daily === 0 && weekly === 0 && monthly === 0) {
+        metricIdsToRemove.push(metric.id);
+        return;
+      }
+      rowsToSave.push({
+        user_id: user.id,
+        consultant_id: consultant.id,
+        metric_config_id: metric.id,
+        target_value: monthly,
+        weekly_target_value: weekly,
+        daily_target_value: daily,
+        updated_at: new Date().toISOString(),
+      });
     });
+
+    if (rowsToSave.length > 0) {
+      const { error } = await supabase
+        .from('public_metric_consultant_targets')
+        .upsert(rowsToSave, { onConflict: 'consultant_id,metric_config_id' });
+      if (error) throw error;
+    }
+
+    for (const metricId of metricIdsToRemove) {
+      const { error } = await supabase
+        .from('public_metric_consultant_targets')
+        .delete()
+        .eq('metric_config_id', metricId)
+        .eq('consultant_id', consultant.id);
+      if (error) throw error;
+    }
+  };
+
+  /** Atribuir o nível ao consultor já vira as metas dele na hora. */
+  const handleAssignTier = async (consultant: PublicMetricConsultant, tierValue: string) => {
+    const tier = tierValue === 'none' ? null : (tierValue as MetricGoalTier);
+    const nextTiers = { ...goalTierDrafts };
+    if (tier) nextTiers[consultant.id] = tier;
+    else delete nextTiers[consultant.id];
+
+    setGoalTierDrafts(nextTiers);
+    updateMetricGoalModels(goalModelDrafts, nextTiers);
+
+    setAssigningConsultantId(consultant.id);
+    try {
+      await applyTierToConsultant(consultant, tier);
+      const tierLabel = tier ? GOAL_TIERS.find(item => item.id === tier)?.label || tier : null;
+      toast.success(tier
+        ? `${consultant.name} agora está no modelo ${tierLabel}: metas aplicadas.`
+        : `${consultant.name} ficou sem modelo: metas individuais removidas.`);
+    } catch (error: any) {
+      console.error(error);
+      toast.error('Nível atribuído, mas falhou ao gravar as metas. Use “Aplicar modelo” no cartão do nível.');
+    } finally {
+      setAssigningConsultantId(null);
+    }
   };
 
   const handleSaveGoalModels = () => {
@@ -387,75 +366,21 @@ const MetricsConfig = () => {
     toast.success('Modelos de meta Ouro/Prata/Bronze salvos.');
   };
 
-  /** Grava os valores do modelo nas metas individuais dos consultores daquele modelo. */
+  /** Reaplica os valores atuais do modelo em todos os consultores daquele nível. */
   const handleApplyGoalModel = async (tier: MetricGoalTier) => {
     if (!user) return;
     const tierInfo = GOAL_TIERS.find(item => item.id === tier);
     const assigned = consultants.filter(consultant => goalTierDrafts[consultant.id] === tier);
     if (assigned.length === 0) {
-      toast.error(`Nenhum consultor está no modelo ${tierInfo?.label || tier}. Atribua o modelo a cada consultor e salve antes de aplicar.`);
+      toast.error(`Nenhum consultor está no modelo ${tierInfo?.label || tier}. Atribua um nível a pelo menos um consultor.`);
       return;
     }
 
     setIsApplyingGoalModel(tier);
     try {
-      const rowsToSave: Record<string, unknown>[] = [];
-      const idsToRemove: { metricId: string; consultantId: string }[] = [];
-
-      dailyMetricsConfig.forEach(metric => {
-        const model = goalModelDrafts[tier]?.[metric.id];
-        const daily = goalAmountToStored(metric.type, model?.daily || '');
-        const weekly = goalAmountToStored(metric.type, model?.weekly || '');
-        const monthly = goalAmountToStored(metric.type, model?.monthly || '');
-        assigned.forEach(consultant => {
-          if (daily === 0 && weekly === 0 && monthly === 0) {
-            idsToRemove.push({ metricId: metric.id, consultantId: consultant.id });
-            return;
-          }
-          rowsToSave.push({
-            user_id: user.id,
-            consultant_id: consultant.id,
-            metric_config_id: metric.id,
-            target_value: monthly,
-            weekly_target_value: weekly,
-            daily_target_value: daily,
-            updated_at: new Date().toISOString(),
-          });
-        });
-      });
-
-      if (rowsToSave.length > 0) {
-        const { error } = await supabase
-          .from('public_metric_consultant_targets')
-          .upsert(rowsToSave, { onConflict: 'consultant_id,metric_config_id' });
-        if (error) throw error;
+      for (const consultant of assigned) {
+        await applyTierToConsultant(consultant, tier);
       }
-
-      for (const item of idsToRemove) {
-        await supabase
-          .from('public_metric_consultant_targets')
-          .delete()
-          .eq('metric_config_id', item.metricId)
-          .eq('consultant_id', item.consultantId);
-      }
-
-      // Reflete o modelo na grade de metas individuais abaixo.
-      setTargetDrafts(prev => {
-        const next = { ...prev };
-        dailyMetricsConfig.forEach(metric => {
-          const model = goalModelDrafts[tier]?.[metric.id];
-          next[metric.id] = { ...(next[metric.id] || {}) };
-          assigned.forEach(consultant => {
-            next[metric.id][consultant.id] = {
-              weekly: model?.weekly || '',
-              daily: model?.daily || '',
-              monthly: model?.monthly || '',
-            };
-          });
-        });
-        return next;
-      });
-
       toast.success(`Modelo ${tierInfo?.label || tier} aplicado em ${assigned.length} consultor(es).`);
     } catch (error: any) {
       console.error(error);
@@ -677,8 +602,8 @@ const MetricsConfig = () => {
             <CardDescription>
               Alimente cada modelo com as metas das métricas que você pede para serem preenchidas: basta preencher a
               mensal que a diária (mensal ÷ 20) e a semanal (diária × 5) são calculadas automaticamente — você ainda
-              pode ajustar os três valores. Depois atribua o modelo a cada consultor e aplique: os valores são gravados
-              nas metas individuais dele (ajustáveis na seção “Metas por consultor” abaixo).
+              pode ajustar os três valores. As metas do consultor vêm somente destes modelos: atribuir o nível a um
+              consultor já grava os valores dele como metas individuais — sem configuração manual por consultor.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-6">
@@ -754,7 +679,8 @@ const MetricsConfig = () => {
                       <span className="text-sm font-medium text-gray-800 dark:text-gray-200">{consultant.name}</span>
                       <Select
                         value={goalTierDrafts[consultant.id] || 'none'}
-                        onValueChange={value => setConsultantTier(consultant.id, value)}
+                        onValueChange={value => handleAssignTier(consultant, value)}
+                        disabled={assigningConsultantId === consultant.id}
                       >
                         <SelectTrigger className="w-[160px] shrink-0 bg-white dark:bg-slate-900">
                           <SelectValue placeholder="Sem modelo" />
@@ -778,67 +704,11 @@ const MetricsConfig = () => {
                 Salvar modelos e atribuições
               </Button>
               <p className="max-w-xl text-xs text-gray-500 dark:text-gray-400">
-                Salvar guarda os modelos e o modelo de cada consultor. “Aplicar modelo” grava os valores dele nas
-                metas individuais — deixar uma métrica zerada no modelo remove a meta dela daquele consultor ao aplicar.
+                Atribuir o nível a um consultor já aplica os valores dele na hora (e tirar o nível remove as metas
+                dele). Salvar guarda modelos e atribuições; “Aplicar modelo” reaplica os valores atuais do nível —
+                deixar uma métrica zerada no modelo remove a meta dela daquele consultor ao aplicar.
               </p>
             </div>
-          </CardContent>
-        </Card>
-      )}
-
-      {dailyMetricsConfig.length > 0 && consultants.length > 0 && (
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-xl">
-              <Target className="h-5 w-5 text-brand-600" /> Metas por consultor
-            </CardTitle>
-            <CardDescription>
-              Defina a meta semanal de cada consultor por métrica. Deixe em branco o que não tiver meta.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="space-y-4">
-              {dailyMetricsConfig.map(config => (
-                <div key={config.id} className="rounded-lg border border-gray-200 p-3 dark:border-slate-700">
-                  <p className="mb-2 font-medium text-gray-800 dark:text-gray-200">{config.label}</p>
-                  <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                    {consultants.map(consultant => {
-                      const draft = (targetDrafts[config.id] || {})[consultant.id] || { weekly: '', daily: '', monthly: '' };
-                      return (
-                        <div key={consultant.id} className="space-y-1.5 rounded-md border border-gray-200 p-2 dark:border-slate-700">
-                          <Label className="text-xs font-semibold text-slate-600 dark:text-slate-300">{consultant.name}</Label>
-                          <div>
-                            <span className="mb-0.5 block text-[10px] font-medium uppercase tracking-wide text-slate-400">Semanal</span>
-                            {config.type === 'currency' ? (
-                              <CurrencyInput
-                                value={draft.weekly}
-                                onChange={canonical => setTargetDraft(config.id, consultant.id, canonical)}
-                                placeholder="R$ 0"
-                                className="bg-white dark:bg-slate-900"
-                              />
-                            ) : (
-                              <Input
-                                type="number"
-                                min="0"
-                                inputMode="numeric"
-                                value={draft.weekly}
-                                onChange={event => setTargetDraft(config.id, consultant.id, event.target.value)}
-                                placeholder="0"
-                                className="bg-white dark:bg-slate-900"
-                              />
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              ))}
-            </div>
-            <Button onClick={handleSaveTargets} disabled={isSavingTargets}>
-              <Target className="mr-2 h-4 w-4" />
-              {isSavingTargets ? 'Salvando...' : 'Salvar metas'}
-            </Button>
           </CardContent>
         </Card>
       )}
