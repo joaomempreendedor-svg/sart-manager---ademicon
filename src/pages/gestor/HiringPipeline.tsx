@@ -9,6 +9,7 @@ import {
   Edit2,
   Eye,
   Filter,
+  Flag,
   Info,
   Loader2,
   MessageSquare,
@@ -37,7 +38,7 @@ import { highlightText } from '@/lib/utils';
 import { Candidate, HiringPipelineColumn, HiringPipelineStageKey } from '@/types';
 import { hasRole } from '@/lib/teamMember';
 import { CandidateProcessModal } from '@/components/gestor/CandidateProcessModal';
-import { buildCandidateStageUpdates, getCandidateStageAction, getCandidateStageKey, getHiringStageBlockedReason as getBlockedReason, getHiringStageLabel, normalizeHiringPipelineColumns } from '@/lib/hiringPipeline';
+import { buildCandidateStageUpdates, getCandidateStageAction, getCandidateStageKey, getHiringStageBlockedReason as getBlockedReason, getHiringStageLabel, isPendencyPontual, normalizeHiringPipelineColumns } from '@/lib/hiringPipeline';
 
 const WITHDRAWAL_ALLOWED_STAGE_KEYS: HiringPipelineStageKey[] = [
   'aprovado-gestor',
@@ -501,6 +502,37 @@ const HiringPipeline = () => {
     setIsEditCandidateModalOpen(true);
   };
 
+  // Marcação pontual (só gestor/admin): a pendência aparece no popup fixo.
+  const canMarkPontual = (user?.role || '').toUpperCase() === 'GESTOR' || (user?.role || '').toUpperCase() === 'ADMIN';
+
+  const handleTogglePontual = async (event: React.MouseEvent, candidate: Candidate) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const now = new Date().toISOString();
+    const pontual = isPendencyPontual(candidate);
+    try {
+      if (pontual) {
+        await updateCandidate(candidate.id, {
+          pendencyPontualStageKey: undefined,
+          pendencyPontualAt: undefined,
+          pendencyPontualBy: undefined,
+          lastUpdatedAt: now,
+        });
+        toast.success('Marcação pontual removida.');
+      } else {
+        await updateCandidate(candidate.id, {
+          pendencyPontualStageKey: getCandidateStageKey(candidate),
+          pendencyPontualAt: now,
+          pendencyPontualBy: user?.name || 'Gestor',
+          lastUpdatedAt: now,
+        });
+        toast.success('Pendência marcada como pontual — aparecerá no popup fixo.');
+      }
+    } catch {
+      toast.error('Erro ao salvar marcação pontual.');
+    }
+  };
+
   const handleOpenProcess = (event: React.MouseEvent, candidate: Candidate) => {
     event.preventDefault();
     event.stopPropagation();
@@ -671,6 +703,7 @@ const HiringPipeline = () => {
                   const canWithdraw = canRegisterWithdrawal(candidate);
                   const stageAction = getCandidateStageAction(currentStage, stage.ownerRole);
                   const isPendencyDismissed = candidate.pendencyDismissedStageKey === currentStage;
+                  const isPontual = isPendencyPontual(candidate);
 
                   return (
                     <div
@@ -737,12 +770,24 @@ const HiringPipeline = () => {
                               <span>
                                 <strong className="uppercase">{stageAction.ownerRole === 'SECRETARIA' ? 'Secretaria' : 'Gestor'}:</strong>{' '}
                                 {stageAction.title}
+                                {isPontual && <strong className="text-amber-600 dark:text-amber-300"> • Pontual</strong>}
                               </span>
                             </p>
                           )}
                         </div>
 
                         <div className="flex items-center space-x-1 opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100">
+                          {canMarkPontual && !hasWithdrawn && (
+                            <button
+                              onClick={(event) => handleTogglePontual(event, candidate)}
+                              className={`rounded-md p-1.5 transition-colors hover:bg-amber-50 dark:hover:bg-slate-800 ${
+                                isPontual ? 'text-amber-500' : 'text-gray-400 hover:text-amber-500 dark:text-gray-300'
+                              }`}
+                              title={isPontual ? 'Remover marcação pontual (tira do popup fixo)' : 'Marcar pendência como pontual (popup fixo)'}
+                            >
+                              <Flag className="h-3.5 w-3.5" fill={isPontual ? 'currentColor' : 'none'} />
+                            </button>
+                          )}
                           <button
                             onClick={(event) => handleOpenProcess(event, candidate)}
                             className="rounded-md p-1.5 text-gray-400 transition-colors hover:bg-indigo-50 hover:text-indigo-500 dark:text-gray-300 dark:hover:bg-slate-800"

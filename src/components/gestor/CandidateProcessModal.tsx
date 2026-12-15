@@ -7,6 +7,7 @@ import {
   ChevronDown,
   Copy,
   FileText,
+  Flag,
   Loader2,
   MessageSquare,
   RotateCcw,
@@ -18,12 +19,14 @@ import {
 } from 'lucide-react';
 
 import { useApp } from '@/context/AppContext';
+import { useAuth } from '@/context/AuthContext';
 import {
   buildCandidateTimeline,
   getCandidateStageAction,
   getCandidateStageKey,
   getHiringStageLabel,
   getPrimaryAdvanceStageKey,
+  isPendencyPontual,
 } from '@/lib/hiringPipeline';
 import { Candidate, HiringPipelineColumn } from '@/types';
 
@@ -96,7 +99,9 @@ export const CandidateProcessModal: React.FC<CandidateProcessModalProps> = ({
   onRevertWithdrawal,
   onOpenFullRecord,
 }) => {
-  const { teamMembers, updateHiringPipelineColumn } = useApp();
+  const { teamMembers, updateHiringPipelineColumn, updateCandidate } = useApp();
+  const { user } = useAuth();
+  const canMarkPontual = (user?.role || '').toUpperCase() === 'GESTOR' || (user?.role || '').toUpperCase() === 'ADMIN';
   const [activeTab, setActiveTab] = useState<'acompanhamento' | 'dados'>('acompanhamento');
   const [showDetails, setShowDetails] = useState(false);
   const [isMoving, setIsMoving] = useState(false);
@@ -169,6 +174,32 @@ export const CandidateProcessModal: React.FC<CandidateProcessModalProps> = ({
 
   const shortId = String(candidate.db_id || candidate.id || '').slice(0, 8).toUpperCase();
   const suggestedMessage = currentColumn?.suggestedMessage?.trim() || '';
+  const pontual = isPendencyPontual(candidate);
+
+  const handleTogglePontual = async () => {
+    const now = new Date().toISOString();
+    try {
+      if (pontual) {
+        await updateCandidate(candidate.id, {
+          pendencyPontualStageKey: undefined,
+          pendencyPontualAt: undefined,
+          pendencyPontualBy: undefined,
+          lastUpdatedAt: now,
+        });
+        toast.success('Marcação pontual removida.');
+      } else {
+        await updateCandidate(candidate.id, {
+          pendencyPontualStageKey: currentStageKey,
+          pendencyPontualAt: now,
+          pendencyPontualBy: user?.name || 'Gestor',
+          lastUpdatedAt: now,
+        });
+        toast.success('Pendência marcada como pontual — aparecerá no popup fixo.');
+      }
+    } catch {
+      toast.error('Erro ao salvar marcação pontual.');
+    }
+  };
 
   const toneClasses = hasWithdrawn
     ? { card: 'bg-red-50 dark:bg-red-900/20', badge: 'bg-red-200 text-red-800 dark:bg-red-900/50 dark:text-red-200', title: 'text-red-700 dark:text-red-300' }
@@ -209,6 +240,12 @@ export const CandidateProcessModal: React.FC<CandidateProcessModalProps> = ({
               ? `Desistência em ${getHiringStageLabel(currentStageKey)}`
               : currentColumn?.title || getHiringStageLabel(currentStageKey)}
           </span>
+          {pontual && !hasWithdrawn && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-amber-500 px-3 py-1 text-xs font-bold text-white">
+              <Flag className="h-3 w-3" />
+              Pontual
+            </span>
+          )}
           <button
             onClick={onClose}
             className="ml-auto rounded-md p-1.5 text-gray-400 hover:bg-gray-100 dark:hover:bg-slate-700"
@@ -403,6 +440,20 @@ export const CandidateProcessModal: React.FC<CandidateProcessModalProps> = ({
                         {showDetails ? 'Ocultar detalhes' : 'Mostrar detalhes'}
                         <ChevronDown className={`h-4 w-4 transition-transform ${showDetails ? 'rotate-180' : ''}`} />
                       </button>
+                      {canMarkPontual && !hasWithdrawn && (
+                        <button
+                          onClick={handleTogglePontual}
+                          className={`flex w-full items-center justify-center gap-2 rounded-full px-4 py-2.5 text-sm font-bold shadow-sm transition ${
+                            pontual
+                              ? 'border border-amber-300 bg-amber-100 text-amber-800 hover:bg-amber-200 dark:border-amber-700 dark:bg-amber-900/40 dark:text-amber-200 dark:hover:bg-amber-900/60'
+                              : 'border border-dashed border-amber-300 bg-white text-amber-700 hover:bg-amber-50 dark:border-amber-700 dark:bg-slate-800 dark:text-amber-300 dark:hover:bg-slate-700'
+                          }`}
+                          title="Pontual aparece no popup fixo do gestor/secretaria até concluir esta pendência"
+                        >
+                          <Flag className="h-4 w-4" />
+                          {pontual ? 'Remover marcação pontual' : 'Marcar como pontual'}
+                        </button>
+                      )}
                     </div>
 
                     {showDetails && (
