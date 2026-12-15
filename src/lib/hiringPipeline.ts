@@ -251,6 +251,10 @@ export const buildCandidateStageUpdates = (
     pendencyDismissedStageKey: undefined,
     pendencyDismissedAt: undefined,
     pendencyDismissedBy: undefined,
+    // Idem para a marcação pontual: vale só para aquela pendência/etapa.
+    pendencyPontualStageKey: undefined,
+    pendencyPontualAt: undefined,
+    pendencyPontualBy: undefined,
   };
 
   switch (stageKey) {
@@ -708,6 +712,12 @@ export const HIRING_PENDENCY_DISMISS_STAGE_KEYS: HiringPipelineStageKey[] = [
   'termo-nao-assinado',
   'candidato-em-previa',
 ];
+
+/** A pendência atual do candidato foi marcada pelo gestor como pontual? */
+export const isPendencyPontual = (candidate: Candidate): boolean => {
+  return !!candidate.pendencyPontualStageKey
+    && candidate.pendencyPontualStageKey === getCandidateStageKey(candidate);
+};
 
 export const getHiringPendencyAction = (
   stageKey: HiringPipelineStageKey,

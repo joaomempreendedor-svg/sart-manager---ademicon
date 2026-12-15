@@ -162,6 +162,10 @@ export interface Candidate {
   pendencyDismissedStageKey?: HiringPipelineStageKey;
   pendencyDismissedAt?: string;
   pendencyDismissedBy?: string;
+  /** Etapa marcada pelo gestor como pontual (aparece no popup fixo até concluir/mudar de etapa). */
+  pendencyPontualStageKey?: HiringPipelineStageKey;
+  pendencyPontualAt?: string;
+  pendencyPontualBy?: string;
   acompanhamento90DiasDate?: string;
   authorizedDate?: string;
   reprovadoDate?: string;

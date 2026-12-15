@@ -11,6 +11,7 @@ import {
   getCandidateStageKey,
   getHiringPendencyAction,
   getHiringStageBlockedReason,
+  isPendencyPontual,
 } from '@/lib/hiringPipeline';
 import { Candidate, HiringPipelineStageKey, Notification } from '@/types';
 
@@ -57,7 +58,15 @@ export const PendencyPopup: React.FC = () => {
   const isManagerOrSecretary = role === 'GESTOR' || role === 'ADMIN' || role === 'SECRETARIA';
   const isOnHiringPipeline = location.pathname.endsWith('/hiring-pipeline');
 
-  const pendencies = notifications.filter((notification) => notification.type === 'hiring_pending');
+  // Popup fixo só para pendências marcadas pelo gestor como pontuais.
+  // As demais seguem apenas no card do pipeline e no sino.
+  const pendencies = notifications
+    .filter((notification) => notification.type === 'hiring_pending')
+    .filter((notification) => {
+      const candidateId = getCandidateIdFromNotification(notification);
+      const candidate = candidateId ? candidates.find((item) => item.id === candidateId) : undefined;
+      return candidate ? isPendencyPontual(candidate) : false;
+    });
 
   // Se chegar pendência nova enquanto minimizado, o card reabre sozinho.
   useEffect(() => {
@@ -152,13 +161,13 @@ export const PendencyPopup: React.FC = () => {
           </span>
           <div className="min-w-0">
             <h3 className="text-base font-black text-gray-900 dark:text-white">
-              {pendencies.length} {pendencies.length === 1 ? 'pendência para você' : 'pendências para você'}
+              {pendencies.length} {pendencies.length === 1 ? 'pendência pontual para você' : 'pendências pontuais para você'}
             </h3>
             <p className="flex items-center gap-1.5 text-xs font-semibold text-gray-600 dark:text-gray-300">
               {role === 'SECRETARIA'
                 ? <ShieldCheck className="h-3.5 w-3.5 text-purple-600 dark:text-purple-300" />
                 : <UserRound className="h-3.5 w-3.5 text-blue-600 dark:text-blue-300" />}
-              Ações de {roleLabel} aguardando — feche para minimizar ou conclua cada uma
+              Marcadas pelo gestor como pontuais ({roleLabel}) — feche para minimizar ou conclua cada uma
             </p>
           </div>
           <button
