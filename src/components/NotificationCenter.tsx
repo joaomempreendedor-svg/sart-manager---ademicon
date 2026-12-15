@@ -1,5 +1,5 @@
 import React from 'react';
-import { X, Bell, Gift, FileText, DollarSign, CheckCircle2, CalendarDays, UserRound } from 'lucide-react';
+import { X, Bell, Gift, FileText, DollarSign, CheckCircle2, CalendarDays, UserRound, AlertTriangle } from 'lucide-react';
 import { Notification } from '@/types';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Button } from '@/components/ui/button';
@@ -40,6 +40,7 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
       case 'form_submission': return <FileText className="w-5 h-5 text-blue-500" />;
       case 'new_sale': return <DollarSign className="w-5 h-5 text-green-500" />;
       case 'onboarding_complete': return <CheckCircle2 className="w-5 h-5 text-purple-500" />;
+      case 'hiring_pending': return <AlertTriangle className="w-5 h-5 text-amber-500" />;
       default: return <Bell className="w-5 h-5 text-gray-500" />;
     }
   };
