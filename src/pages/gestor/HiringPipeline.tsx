@@ -2,14 +2,12 @@ import React, { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import {
-  AlertTriangle,
   BarChart3,
   Calendar,
-  CheckCircle2,
   Copy,
   Edit2,
+  Eye,
   Filter,
-  History,
   Info,
   Loader2,
   MessageSquare,
@@ -37,7 +35,8 @@ import { useDebouncedCallback } from '@/hooks/useDebouncedCallback';
 import { highlightText } from '@/lib/utils';
 import { Candidate, HiringPipelineColumn, HiringPipelineStageKey } from '@/types';
 import { hasRole } from '@/lib/teamMember';
-import { buildCandidateStageUpdates, buildCandidateTimeline, getCandidateStageKey, getHiringStageLabel, normalizeHiringPipelineColumns } from '@/lib/hiringPipeline';
+import { CandidateProcessModal } from '@/components/gestor/CandidateProcessModal';
+import { buildCandidateStageUpdates, getCandidateStageAction, getCandidateStageKey, getHiringStageLabel, normalizeHiringPipelineColumns } from '@/lib/hiringPipeline';
 
 const STAGE_PREREQUISITES: Partial<Record<HiringPipelineStageKey, HiringPipelineStageKey[]>> = {
   'contatados': ['candidatos'],
@@ -62,6 +61,10 @@ const STAGE_PREREQUISITES: Partial<Record<HiringPipelineStageKey, HiringPipeline
   'assinatura-contrato': ['integracao-finalizada'],
   'contrato-assinado': ['assinatura-contrato'],
   'contrato-nao-assinado': ['assinatura-contrato'],
+  'termo-nao-assinado': ['contrato-assinado', 'contrato-nao-assinado', 'assinatura-contrato'],
+  'termo-assinado': ['contrato-assinado', 'contrato-nao-assinado', 'assinatura-contrato', 'termo-nao-assinado'],
+  'acesso-ava': ['termo-assinado'],
+  'candidato-em-previa': ['acesso-ava'],
   'autorizado': ['contrato-assinado'],
 };
 
@@ -81,6 +84,10 @@ const WITHDRAWAL_ALLOWED_STAGE_KEYS: HiringPipelineStageKey[] = [
   'assinatura-contrato',
   'contrato-assinado',
   'contrato-nao-assinado',
+  'termo-nao-assinado',
+  'termo-assinado',
+  'acesso-ava',
+  'candidato-em-previa',
   'autorizado',
 ];
 
@@ -109,6 +116,10 @@ const candidatePassedStage = (candidate: Candidate, stageKey: HiringPipelineStag
     case 'assinatura-contrato': return !!candidate.contractSignatureDate;
     case 'contrato-assinado': return !!candidate.contractSignedDate;
     case 'contrato-nao-assinado': return !!candidate.contractNotSignedDate;
+    case 'termo-nao-assinado': return !!candidate.confidentialityNotSignedDate;
+    case 'termo-assinado': return !!candidate.confidentialitySignedDate;
+    case 'acesso-ava': return !!candidate.avaAccessDate;
+    case 'candidato-em-previa': return !!candidate.awaitingPreviewDate;
     case 'autorizado': return !!candidate.authorizedDate;
     default: return true;
   }
@@ -127,13 +138,6 @@ const getBlockedReason = (candidate: Candidate, targetStageKey: HiringPipelineSt
   const labels = prerequisites.map((req) => getHiringStageLabel(req));
   if (labels.length === 1) return `Candidato precisa passar por "${labels[0]}" antes.`;
   return `Candidato precisa passar por uma das etapas: ${labels.map((l) => `"${l}"`).join(' ou ')}.`;
-};
-
-const formatDateTime = (value?: string) => {
-  if (!value) return '';
-  const date = new Date(value);
-  if (isNaN(date.getTime())) return '';
-  return date.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 };
 
 interface SuggestedMessageModalProps {
@@ -189,51 +193,6 @@ const SuggestedMessageModal: React.FC<SuggestedMessageModalProps> = ({ isOpen, o
             </button>
           )}
         </div>
-      </div>
-    </div>
-  );
-};
-
-interface TimelineModalProps {
-  isOpen: boolean;
-  onClose: () => void;
-  candidate: Candidate | null;
-}
-
-const TimelineModal: React.FC<TimelineModalProps> = ({ isOpen, onClose, candidate }) => {
-  if (!isOpen || !candidate) return null;
-  const timeline = buildCandidateTimeline(candidate);
-
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={onClose}>
-      <div className="max-h-[80vh] w-full max-w-md overflow-y-auto rounded-2xl bg-white p-5 shadow-xl dark:bg-slate-800" onClick={(e) => e.stopPropagation()}>
-        <div className="mb-4 flex items-start justify-between gap-3">
-          <div>
-            <h3 className="flex items-center gap-2 text-base font-bold text-gray-900 dark:text-white">
-              <History className="h-4 w-4 text-brand-500" />
-              Linha do tempo — {candidate.name}
-            </h3>
-            <p className="text-xs text-gray-500 dark:text-gray-400">Todos os eventos registrados, em ordem cronológica.</p>
-          </div>
-          <button onClick={onClose} className="rounded-md p-1 text-gray-400 hover:bg-gray-100 dark:hover:bg-slate-700">
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-        {timeline.length === 0 ? (
-          <p className="text-sm text-gray-400">Nenhum evento registrado ainda.</p>
-        ) : (
-          <ol className="relative ml-2 space-y-4 border-l-2 border-gray-200 pl-4 dark:border-slate-600">
-            {timeline.map((event) => (
-              <li key={event.key} className="relative">
-                <span className={`absolute -left-[21px] top-0.5 flex h-4 w-4 items-center justify-center rounded-full ${event.isNegative ? 'bg-red-100 text-red-600 dark:bg-red-900/40 dark:text-red-300' : 'bg-green-100 text-green-600 dark:bg-green-900/40 dark:text-green-300'}`}>
-                  {event.isNegative ? <AlertTriangle className="h-2.5 w-2.5" /> : <CheckCircle2 className="h-2.5 w-2.5" />}
-                </span>
-                <p className={`text-sm font-semibold ${event.isNegative ? 'text-red-600 dark:text-red-400' : 'text-gray-800 dark:text-gray-100'}`}>{event.label}</p>
-                <p className="text-xs text-gray-400">{formatDateTime(event.date)}</p>
-              </li>
-            ))}
-          </ol>
-        )}
       </div>
     </div>
   );
@@ -359,7 +318,7 @@ const HiringPipeline = () => {
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [showWithdrawn, setShowWithdrawn] = useState(true);
   const [messageModalStage, setMessageModalStage] = useState<HiringPipelineColumn | null>(null);
-  const [timelineCandidate, setTimelineCandidate] = useState<Candidate | null>(null);
+  const [processCandidateId, setProcessCandidateId] = useState<string | null>(null);
   const [revertCandidate, setRevertCandidate] = useState<Candidate | null>(null);
 
   const todayStr = new Date().toISOString().split('T')[0];
@@ -455,6 +414,26 @@ const HiringPipeline = () => {
 
     setSelectedCandidateForWithdrawal(candidate);
     setIsWithdrawalModalOpen(true);
+  };
+
+  // Avanço de etapa a partir do modal de processo (sem evento de clique).
+  const handleMoveStageFromProcess = async (candidate: Candidate, column: HiringPipelineColumn) => {
+    const blockedReason = getBlockedReason(candidate, column.stageKey);
+    if (blockedReason) {
+      toast.error(`🔒 ${blockedReason}`, { duration: 4000 });
+      return;
+    }
+    try {
+      await moveCandidateToStage(candidate, column);
+      toast.success(`Candidato movido para ${column.title}`);
+      if (column.stageKey === 'entrevista-agendada') {
+        setProcessCandidateId(null);
+        setSelectedCandidateForDate(candidate);
+        setIsUpdateDateModalOpen(true);
+      }
+    } catch {
+      toast.error('Erro ao atualizar status.');
+    }
   };
 
   const handleMoveToColumn = async (event: React.MouseEvent, candidate: Candidate, column: HiringPipelineColumn) => {
@@ -573,11 +552,17 @@ const HiringPipeline = () => {
     setIsEditCandidateModalOpen(true);
   };
 
-  const handleOpenTimeline = (event: React.MouseEvent, candidate: Candidate) => {
+  const handleOpenProcess = (event: React.MouseEvent, candidate: Candidate) => {
     event.preventDefault();
     event.stopPropagation();
-    setTimelineCandidate(candidate);
+    setProcessCandidateId(candidate.id);
   };
+
+  // Candidato do modal de processo sempre fresco a partir do estado, para o
+  // status/linha do tempo atualizarem ao avançar de etapa dentro do modal.
+  const processCandidate = processCandidateId
+    ? candidates.find((candidate) => candidate.id === processCandidateId) || null
+    : null;
 
   const getNextColumns = (currentColumnId: string) => {
     const currentIndex = normalizedColumns.findIndex((column) => column.id === currentColumnId);
@@ -721,11 +706,14 @@ const HiringPipeline = () => {
                   const showReagendar = currentStage === 'faltou-entrevista';
                   const wasRescheduled = (candidate.rescheduledCount || 0) > 0;
                   const canWithdraw = canRegisterWithdrawal(candidate);
+                  const stageAction = getCandidateStageAction(currentStage, stage.ownerRole);
 
                   return (
                     <div
                       key={candidate.id}
-                      className={`group relative overflow-hidden rounded-xl border p-4 shadow-sm transition-all hover:shadow-md ${
+                      onClick={() => setProcessCandidateId(candidate.id)}
+                      title="Clique para ver o processo do candidato"
+                      className={`group relative cursor-pointer overflow-hidden rounded-xl border p-4 shadow-sm transition-all hover:shadow-md ${
                         hasWithdrawn ? 'border-red-300 bg-red-50 dark:border-red-800 dark:bg-red-900/20' : 'border-gray-200 bg-white dark:border-slate-700 dark:bg-slate-700'
                       } ${isToday && !hasWithdrawn ? 'ring-2 ring-brand-500' : ''}`}
                     >
@@ -756,15 +744,35 @@ const HiringPipeline = () => {
                               Motivo: {candidate.withdrawalReasonOption || candidate.withdrawalReason}
                             </p>
                           )}
+                          {!hasWithdrawn && (
+                            <p
+                              className={`mt-2 flex items-start gap-1.5 rounded-lg border px-2 py-1.5 text-[10px] font-semibold leading-snug ${
+                                stageAction.tone === 'done'
+                                  ? 'border-green-200 bg-green-50 text-green-800 dark:border-green-800 dark:bg-green-900/20 dark:text-green-300'
+                                  : stageAction.tone === 'attention'
+                                    ? 'border-red-200 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-900/20 dark:text-red-300'
+                                    : 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-900/20 dark:text-amber-300'
+                              }`}
+                              title={stageAction.description}
+                            >
+                              {stageAction.ownerRole === 'SECRETARIA'
+                                ? <ShieldCheck className="mt-px h-3 w-3 flex-shrink-0" />
+                                : <UserRound className="mt-px h-3 w-3 flex-shrink-0" />}
+                              <span>
+                                <strong className="uppercase">{stageAction.ownerRole === 'SECRETARIA' ? 'Secretaria' : 'Gestor'}:</strong>{' '}
+                                {stageAction.title}
+                              </span>
+                            </p>
+                          )}
                         </div>
 
                         <div className="flex items-center space-x-1 opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100">
                           <button
-                            onClick={(event) => handleOpenTimeline(event, candidate)}
+                            onClick={(event) => handleOpenProcess(event, candidate)}
                             className="rounded-md p-1.5 text-gray-400 transition-colors hover:bg-indigo-50 hover:text-indigo-500 dark:text-gray-300 dark:hover:bg-slate-800"
-                            title="Ver Linha do Tempo"
+                            title="Ver processo do candidato"
                           >
-                            <History className="h-3.5 w-3.5" />
+                            <Eye className="h-3.5 w-3.5" />
                           </button>
                           <button
                             onClick={(event) => handleOpenEditCandidateModal(event, candidate)}
@@ -940,10 +948,23 @@ const HiringPipeline = () => {
         stageTitle={messageModalStage?.title || ''}
         message={messageModalStage?.suggestedMessage || ''}
       />
-      <TimelineModal
-        isOpen={!!timelineCandidate}
-        onClose={() => setTimelineCandidate(null)}
-        candidate={timelineCandidate}
+      <CandidateProcessModal
+        isOpen={!!processCandidate}
+        onClose={() => setProcessCandidateId(null)}
+        candidate={processCandidate}
+        columns={normalizedColumns}
+        onMoveToStage={handleMoveStageFromProcess}
+        getBlockedReason={(candidate, column) => getBlockedReason(candidate, column.stageKey)}
+        canRegisterWithdrawal={processCandidate ? canRegisterWithdrawal(processCandidate) : false}
+        onRequestWithdrawal={(candidate) => {
+          setSelectedCandidateForWithdrawal(candidate);
+          setIsWithdrawalModalOpen(true);
+        }}
+        onRevertWithdrawal={(candidate) => setRevertCandidate(candidate)}
+        onOpenFullRecord={baseRoute === '/gestor' ? (candidate) => {
+          setProcessCandidateId(null);
+          navigate(`${baseRoute}/candidate/${candidate.id}`);
+        } : undefined}
       />
       <RevertWithdrawalModal
         isOpen={!!revertCandidate}

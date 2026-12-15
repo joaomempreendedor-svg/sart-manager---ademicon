@@ -35,6 +35,10 @@ const WITHDRAWAL_ALLOWED_STAGE_KEYS = [
   'assinatura-contrato',
   'contrato-assinado',
   'contrato-nao-assinado',
+  'termo-nao-assinado',
+  'termo-assinado',
+  'acesso-ava',
+  'candidato-em-previa',
   'autorizado',
 ] as const;
 
