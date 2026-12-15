@@ -1,4 +1,4 @@
-import { Candidate, CandidateStatus, HiringPipelineColumn, HiringPipelineStageKey } from '@/types';
+import { Candidate, CandidateStatus, HiringPipelineColumn, HiringPipelineStageKey, Notification } from '@/types';
 
 export const DEFAULT_HIRING_PIPELINE_STAGE_KEY: HiringPipelineStageKey = 'candidatos';
 
@@ -667,6 +667,77 @@ const PRIMARY_ADVANCE_STAGE_BY_KEY: Partial<Record<HiringPipelineStageKey, Hirin
  * reagendar; termo não assinado → termo assinado) e, para o fluxo linear,
  * pula as etapas-irmãs de pendência logo à frente.
  */
+/**
+ * Pendências notificáveis de contratação para o papel do usuário logado.
+ *
+ * São DERIVADAS da etapa atual de cada candidato: enquanto o candidato está
+ * numa etapa cuja ação é do Gestor, ela aparece no sino do gestor (e some
+ * sozinha quando ele avança); idem para a Secretaria. Nada é gravado no
+ * banco — não fica notificação desatualizada nem duplicada. Desistências,
+ * reprovado pelo gestor (processo encerrado) e autorizado não geram
+ * pendência. Ordenação: pendências de atenção primeiro; depois, as mais
+ * antigas aguardando (FIFO operacional).
+ */
+export const buildHiringPendingNotifications = (
+  candidates: Candidate[],
+  columns: HiringPipelineColumn[],
+  role: string | undefined,
+  userId: string,
+): Notification[] => {
+  const normalizedRole = (role || '').toUpperCase();
+  if (normalizedRole !== 'GESTOR' && normalizedRole !== 'ADMIN' && normalizedRole !== 'SECRETARIA') return [];
+
+  const baseRoute = normalizedRole === 'SECRETARIA' ? '/secretaria' : '/gestor';
+  const columnsByKey = new Map(columns.map((column) => [column.stageKey, column]));
+
+  type PendingItem = { notification: Notification; tone: CandidateStageActionTone; sortDate: number };
+  const items: PendingItem[] = [];
+
+  candidates.forEach((candidate) => {
+    if (!candidate || candidate.reprovadoDate) return;
+
+    const stageKey = getCandidateStageKey(candidate);
+    // Processo encerrado/concluído: nada pendente para ninguém.
+    if (stageKey === 'autorizado' || stageKey === 'reprovado-gestor') return;
+
+    const column = columnsByKey.get(stageKey);
+    const action = getCandidateStageAction(stageKey, column?.ownerRole);
+    if (action.tone === 'done') return;
+
+    // Por papel: secretaria vê as pendências da secretaria; gestor/admin, as do gestor.
+    const expectedRole = normalizedRole === 'SECRETARIA' ? 'SECRETARIA' : 'GESTOR';
+    if (action.ownerRole !== expectedRole) return;
+
+    const rawDate = candidate.lastUpdatedAt || candidate.createdAt || new Date().toISOString();
+    const parsedDate = new Date(rawDate);
+    const date = isNaN(parsedDate.getTime()) ? new Date().toISOString().split('T')[0] : rawDate;
+
+    items.push({
+      tone: action.tone,
+      sortDate: isNaN(parsedDate.getTime()) ? 0 : parsedDate.getTime(),
+      notification: {
+        id: `hiring-pending-${candidate.id}-${stageKey}`,
+        user_id: userId,
+        type: 'hiring_pending',
+        title: candidate.name,
+        description: `${column?.title || getHiringStageLabel(stageKey)} — ${action.title}`,
+        date,
+        link: `${baseRoute}/hiring-pipeline?processo=${encodeURIComponent(candidate.id)}`,
+        isRead: false,
+      },
+    });
+  });
+
+  items.sort((a, b) => {
+    const toneScore = (tone: CandidateStageActionTone) => (tone === 'attention' ? 0 : 1);
+    const toneDiff = toneScore(a.tone) - toneScore(b.tone);
+    if (toneDiff !== 0) return toneDiff;
+    return a.sortDate - b.sortDate;
+  });
+
+  return items.map((item) => item.notification);
+};
+
 export const getPrimaryAdvanceStageKey = (
   stageKey: HiringPipelineStageKey,
   columns: HiringPipelineColumn[],

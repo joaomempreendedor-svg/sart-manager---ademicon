@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
 import {
   AlertTriangle,
@@ -10,6 +10,7 @@ import {
   Loader2,
   MessageSquare,
   RotateCcw,
+  Save,
   ShieldCheck,
   UserMinus,
   UserRound,
@@ -95,10 +96,20 @@ export const CandidateProcessModal: React.FC<CandidateProcessModalProps> = ({
   onRevertWithdrawal,
   onOpenFullRecord,
 }) => {
-  const { teamMembers } = useApp();
+  const { teamMembers, updateHiringPipelineColumn } = useApp();
   const [activeTab, setActiveTab] = useState<'acompanhamento' | 'dados'>('acompanhamento');
   const [showDetails, setShowDetails] = useState(false);
   const [isMoving, setIsMoving] = useState(false);
+  const [messageDraft, setMessageDraft] = useState('');
+
+  // Rascunho da mensagem sugerida da etapa atual (editável inline).
+  useEffect(() => {
+    if (isOpen && candidate) {
+      const stageKey = getCandidateStageKey(candidate);
+      const column = columns.find((item) => item.stageKey === stageKey);
+      setMessageDraft(column?.suggestedMessage || '');
+    }
+  }, [isOpen, candidate?.id, columns]);
 
   if (!isOpen || !candidate) return null;
 
@@ -397,13 +408,28 @@ export const CandidateProcessModal: React.FC<CandidateProcessModalProps> = ({
                     {showDetails && (
                       <div className="mt-4 space-y-3 rounded-lg bg-white/70 p-3 text-sm text-gray-600 dark:bg-slate-900/60 dark:text-gray-300">
                         {currentColumn?.description && <p>{currentColumn.description}</p>}
-                        {suggestedMessage ? (
+                        {currentColumn && (
                           <div>
-                            <p className="mb-1 text-[11px] font-bold uppercase tracking-wide text-gray-400">Mensagem sugerida para esta etapa</p>
-                            <p className="whitespace-pre-wrap">{suggestedMessage}</p>
+                            <p className="mb-1 text-[11px] font-bold uppercase tracking-wide text-gray-400">Mensagem sugerida para esta etapa (editável)</p>
+                            <textarea
+                              value={messageDraft}
+                              onChange={(event) => setMessageDraft(event.target.value)}
+                              rows={4}
+                              placeholder="Escreva a mensagem enviada ao candidato nesta etapa..."
+                              className="w-full resize-y rounded-lg border border-gray-200 bg-white p-2.5 text-sm text-gray-700 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500 dark:border-slate-600 dark:bg-slate-800 dark:text-gray-200"
+                            />
+                            <button
+                              onClick={() => {
+                                updateHiringPipelineColumn(currentColumn.id, { suggestedMessage: messageDraft });
+                                toast.success(`Mensagem de "${currentColumn.title}" salva!`);
+                              }}
+                              disabled={messageDraft === suggestedMessage}
+                              className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-brand-600 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-50"
+                            >
+                              <Save className="h-3.5 w-3.5" />
+                              Salvar mensagem da etapa
+                            </button>
                           </div>
-                        ) : (
-                          <p className="text-gray-400">Nenhuma mensagem sugerida cadastrada para esta etapa. Configure em “Editar Pipeline”.</p>
                         )}
                         {!hasWithdrawn && action.requirement && <p className="font-semibold">{action.requirement}</p>}
                       </div>

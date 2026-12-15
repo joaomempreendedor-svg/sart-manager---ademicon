@@ -651,7 +651,7 @@ export interface FormFile {
   uploaded_at: string;
 }
 
-export type NotificationType = 'birthday' | 'form_submission' | 'new_sale' | 'onboarding_complete';
+export type NotificationType = 'birthday' | 'form_submission' | 'new_sale' | 'onboarding_complete' | 'hiring_pending';
 
 export interface Notification {
   id: string;
@@ -979,6 +979,8 @@ export interface AppContextType {
   addContrato: (file: File, displayName: string) => Promise<Contrato>;
   deleteContrato: (id: string, filePath: string) => Promise<void>;
   calculateNotifications: () => void;
+  onMarkAsRead: (id: string) => void;
+  onMarkAllAsRead: () => void;
   refetchCommissions: () => Promise<void>;
   resetLocalState: () => void;
   calculateCompetenceMonth: (paidDate: string) => string;

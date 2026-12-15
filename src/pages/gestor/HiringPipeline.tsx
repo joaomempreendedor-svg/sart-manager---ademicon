@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useEffect, useMemo, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import {
   BarChart3,
@@ -143,20 +143,34 @@ const getBlockedReason = (candidate: Candidate, targetStageKey: HiringPipelineSt
 interface SuggestedMessageModalProps {
   isOpen: boolean;
   onClose: () => void;
-  stageTitle: string;
-  message: string;
+  stage: HiringPipelineColumn | null;
+  onSaveMessage: (columnId: string, message: string) => void;
 }
 
-const SuggestedMessageModal: React.FC<SuggestedMessageModalProps> = ({ isOpen, onClose, stageTitle, message }) => {
-  if (!isOpen) return null;
+const SuggestedMessageModal: React.FC<SuggestedMessageModalProps> = ({ isOpen, onClose, stage, onSaveMessage }) => {
+  const [draft, setDraft] = useState('');
+
+  useEffect(() => {
+    if (isOpen) setDraft(stage?.suggestedMessage || '');
+  }, [isOpen, stage?.id, stage?.suggestedMessage]);
+
+  if (!isOpen || !stage) return null;
+
+  const isDirty = draft !== (stage.suggestedMessage || '');
 
   const handleCopy = async () => {
     try {
-      await navigator.clipboard.writeText(message);
+      await navigator.clipboard.writeText(draft);
       toast.success('Mensagem copiada!');
     } catch {
       toast.error('Não foi possível copiar. Selecione o texto manualmente.');
     }
+  };
+
+  const handleSave = () => {
+    onSaveMessage(stage.id, draft);
+    toast.success(`Mensagem de "${stage.title}" salva!`);
+    onClose();
   };
 
   return (
@@ -166,32 +180,40 @@ const SuggestedMessageModal: React.FC<SuggestedMessageModalProps> = ({ isOpen, o
           <div>
             <h3 className="flex items-center gap-2 text-base font-bold text-gray-900 dark:text-white">
               <MessageSquare className="h-4 w-4 text-brand-500" />
-              Mensagem para "{stageTitle}"
+              Mensagem para "{stage.title}"
             </h3>
-            <p className="text-xs text-gray-500 dark:text-gray-400">Copie e envie ao candidato.</p>
+            <p className="text-xs text-gray-500 dark:text-gray-400">Edite a mensagem usada nesta etapa, salve e copie para enviar ao candidato.</p>
           </div>
           <button onClick={onClose} className="rounded-md p-1 text-gray-400 hover:bg-gray-100 dark:hover:bg-slate-700">
             <X className="h-4 w-4" />
           </button>
         </div>
-        {message ? (
-          <div className="mb-4 rounded-lg border border-gray-200 bg-gray-50 p-3 text-sm text-gray-700 dark:border-slate-600 dark:bg-slate-900 dark:text-gray-200">
-            {message}
-          </div>
-        ) : (
-          <div className="mb-4 rounded-lg border border-dashed border-gray-300 p-3 text-sm text-gray-400 dark:border-slate-600">
-            Nenhuma mensagem sugerida cadastrada para esta etapa. Configure em "Editar Pipeline".
-          </div>
-        )}
-        <div className="flex justify-end gap-2">
+        <label className="mb-1 block text-[11px] font-bold uppercase tracking-wide text-gray-400">
+          Mensagem sugerida da etapa
+        </label>
+        <textarea
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+          rows={5}
+          placeholder="Escreva a mensagem enviada ao candidato nesta etapa..."
+          className="mb-4 w-full resize-y rounded-lg border border-gray-200 bg-gray-50 p-3 text-sm text-gray-700 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500 dark:border-slate-600 dark:bg-slate-900 dark:text-gray-200"
+        />
+        <div className="flex flex-wrap justify-end gap-2">
           <button onClick={onClose} className="rounded-lg px-4 py-2 text-sm font-semibold text-gray-500 hover:bg-gray-100 dark:hover:bg-slate-700">
             Fechar
           </button>
-          {message && (
-            <button onClick={handleCopy} className="inline-flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-bold text-white hover:bg-brand-700">
+          {draft.trim() && (
+            <button onClick={handleCopy} className="inline-flex items-center gap-2 rounded-lg border border-gray-300 px-4 py-2 text-sm font-bold text-gray-700 transition hover:bg-gray-50 dark:border-slate-600 dark:text-gray-200 dark:hover:bg-slate-700">
               <Copy className="h-4 w-4" />Copiar mensagem
             </button>
           )}
+          <button
+            onClick={handleSave}
+            disabled={!isDirty}
+            className="inline-flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-bold text-white transition hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            Salvar mensagem
+          </button>
         </div>
       </div>
     </div>
@@ -302,7 +324,7 @@ const HiringPipeline = () => {
   const {
     candidates, setCandidates, teamMembers, isDataLoading,
     updateCandidate, deleteCandidate, hasPendingSecretariaTasks,
-    addCandidate, hiringOrigins, hiringPipelineColumns,
+    addCandidate, hiringOrigins, hiringPipelineColumns, updateHiringPipelineColumn,
   } = useApp();
 
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -563,6 +585,20 @@ const HiringPipeline = () => {
   const processCandidate = processCandidateId
     ? candidates.find((candidate) => candidate.id === processCandidateId) || null
     : null;
+
+  // Deep-link vindo das notificações de pendência do sino:
+  // /hiring-pipeline?processo=<candidateId> abre direto o processo.
+  const [searchParams, setSearchParams] = useSearchParams();
+  useEffect(() => {
+    const processoId = searchParams.get('processo');
+    if (!processoId || isDataLoading) return;
+    if (candidates.some((candidate) => candidate.id === processoId)) {
+      setProcessCandidateId(processoId);
+    }
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.delete('processo');
+    setSearchParams(nextParams, { replace: true });
+  }, [searchParams, isDataLoading, candidates, setSearchParams]);
 
   const getNextColumns = (currentColumnId: string) => {
     const currentIndex = normalizedColumns.findIndex((column) => column.id === currentColumnId);
@@ -945,8 +981,8 @@ const HiringPipeline = () => {
       <SuggestedMessageModal
         isOpen={!!messageModalStage}
         onClose={() => setMessageModalStage(null)}
-        stageTitle={messageModalStage?.title || ''}
-        message={messageModalStage?.suggestedMessage || ''}
+        stage={messageModalStage}
+        onSaveMessage={(columnId, message) => updateHiringPipelineColumn(columnId, { suggestedMessage: message })}
       />
       <CandidateProcessModal
         isOpen={!!processCandidate}

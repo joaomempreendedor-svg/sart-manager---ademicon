@@ -13,7 +13,7 @@ import { canonicalizePointOfSale } from '@/lib/pointOfSale';
 import { standardizeCommissionTaxRate } from '@/lib/commissionTax';
 import { getAllFromTable } from '@/lib/supabase';
 import { buildTeamMemberData, canonicalizeDate, normalizeRoles, normalizeTeamMemberRecord } from '@/lib/teamMember';
-import { DEFAULT_HIRING_PIPELINE_COLUMNS, getCandidateStageKey, normalizeHiringPipelineColumns } from '@/lib/hiringPipeline';
+import { DEFAULT_HIRING_PIPELINE_COLUMNS, buildHiringPendingNotifications, getCandidateStageKey, normalizeHiringPipelineColumns } from '@/lib/hiringPipeline';
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
 
@@ -117,7 +117,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const [financialEntries, setFinancialEntries] = useState<FinancialEntry[]>([]);
   const [formCadastros, setFormCadastros] = useState<FormCadastro[]>([]);
   const [formFiles, setFormFiles] = useState<FormFile[]>([]);
-  const [notifications, setNotifications] = useState<Notification[]>([]);
+  // Notificações gravadas no banco (ex.: formulário público). As derivadas
+  // (aniversários e pendências de contratação) são calculadas por useMemo.
+  const [dbNotifications, setDbNotifications] = useState<Notification[]>([]);
   const [teamProductionGoals, setTeamProductionGoals] = useState<TeamProductionGoal[]>([]);
 
   const [coldCallLeads, setColdCallLeads] = useState<ColdCallLead[]>([]);
@@ -210,7 +212,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     setWeeklyTargets([]); setWeeklyTargetItems([]); setWeeklyTargetAssignments([]); setMetricLogs([]);
     setDailyMetricsConfig([]);
     setSupportMaterialsV2([]); setSupportMaterialAssignments([]); setLeadTasks([]); setGestorTasks([]); setGestorTaskCompletions([]); setFinancialEntries([]);
-    setFormCadastros([]); setFormFiles([]); setNotifications([]); setTeamProductionGoals([]);
+    setFormCadastros([]); setFormFiles([]); setDbNotifications([]); setTeamProductionGoals([]);
     setColdCallLeads([]); setColdCallLogs([]); setColdCallConsultants([]); setColdCallGoals(DEFAULT_COLD_CALL_GOALS); setColdCallConsultantGoals({}); setColdCallTutorial(''); setProcesses([]); setContratos([]);
     setIsDataLoading(false);
   }, []);
@@ -274,12 +276,15 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     return false;
   }, []);
 
-  const calculateNotifications = useCallback(() => {
+  // Notificações derivadas: aniversários do dia + pendências de contratação
+  // da etapa atual de cada candidato, filtradas pelo papel do usuário logado
+  // (gestor/admin veem as pendências do Gestor; secretaria, as da Secretaria).
+  // Como são calculadas dos candidatos, somem sozinhas quando a etapa avança.
+  const derivedNotifications = useMemo<Notification[]>(() => {
     if (!user || (user.role !== 'GESTOR' && user.role !== 'ADMIN' && user.role !== 'SECRETARIA')) {
-      setNotifications([]);
-      return;
+      return [];
     }
-    const newNotifications: Notification[] = [];
+    const derived: Notification[] = [];
     const today = new Date();
     const todaySuffix = `${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
     const todayIso = `${today.getFullYear()}-${todaySuffix}`;
@@ -287,7 +292,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
     teamMembers.forEach(member => {
       if (member.isActive !== false && member.dateOfBirth?.trim() && member.notifyBirthday !== false && member.dateOfBirth.trim().slice(-5) === todaySuffix) {
-        newNotifications.push({
+        derived.push({
           id: `birthday-${member.id}-${todayIso}`,
           user_id: user.id,
           type: 'birthday',
@@ -299,8 +304,35 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         });
       }
     });
-    setNotifications(newNotifications);
-  }, [user, teamMembers]);
+
+    derived.push(...buildHiringPendingNotifications(candidates, hiringPipelineColumns, user.role, user.id));
+
+    return derived;
+  }, [user, teamMembers, candidates, hiringPipelineColumns]);
+
+  const notifications = useMemo<Notification[]>(
+    () => [...derivedNotifications, ...dbNotifications],
+    [derivedNotifications, dbNotifications],
+  );
+
+  // Mantido para compatibilidade com a interface: as notificações derivadas
+  // são recalculadas automaticamente a cada mudança de candidatos/equipe.
+  const calculateNotifications = useCallback(() => undefined, []);
+
+  const onMarkAsRead = useCallback((id: string) => {
+    // Derivadas (pendências/aniversários) não são gravadas: somem quando a
+    // pendência é resolvida, então marcar como lida não se aplica a elas.
+    if (id.startsWith('hiring-pending-') || id.startsWith('birthday-')) return;
+    setDbNotifications(prev => prev.map((n) => (n.id === id ? { ...n, isRead: true } : n)));
+    void supabase.from('notifications').update({ is_read: true }).eq('id', id);
+  }, []);
+
+  const onMarkAllAsRead = useCallback(() => {
+    setDbNotifications(prev => prev.map((n) => ({ ...n, isRead: true })));
+    if (user) {
+      void supabase.from('notifications').update({ is_read: true }).eq('user_id', user.id).eq('is_read', false);
+    }
+  }, [user]);
 
   const fetchAppConfig = useCallback(async (effectiveGestorId: string) => {
     const { data: configRow, error: configError } = await supabase.from('app_config').select('data').eq('user_id', effectiveGestorId).maybeSingle();
@@ -433,7 +465,16 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         if (!financialEntriesRes.error) setFinancialEntries(financialEntriesRes.data?.map((entry: any) => ({ id: entry.id, db_id: entry.id, user_id: entry.user_id, entry_date: entry.entry_date, type: entry.type, description: entry.description, amount: parseFloat(entry.amount), created_at: entry.created_at })) || []);
         if (!formCadastrosRes.error) setFormCadastros(formCadastrosRes.data || []);
         if (!formFilesRes.error) setFormFiles(formFilesRes.data || []);
-        if (!notificationsRes.error) setNotifications(notificationsRes.data || []);
+        if (!notificationsRes.error) setDbNotifications((notificationsRes.data || []).map((n: any) => ({
+          id: n.id,
+          user_id: n.user_id,
+          type: n.type,
+          title: n.title,
+          description: n.description,
+          date: n.date,
+          link: n.link || undefined,
+          isRead: n.is_read ?? n.isRead ?? false,
+        })));
         if (!teamProductionGoalsRes.error) setTeamProductionGoals(teamProductionGoalsRes.data || []);
         
         if (!processesRes.error) {
@@ -1505,7 +1546,7 @@ const updateProcess = useCallback(async (id: string, updates: Partial<Process>, 
     weeklyTargets, weeklyTargetItems, weeklyTargetAssignments, metricLogs, dailyMetricsConfig, supportMaterialsV2, supportMaterialAssignments,
     leadTasks, gestorTasks, gestorTaskCompletions, financialEntries, formCadastros, formFiles, notifications, teamProductionGoals,
     coldCallLeads, coldCallLogs, coldCallConsultants, coldCallGoals, updateColdCallGoals, coldCallConsultantGoals, updateColdCallConsultantGoals, updateAllColdCallConsultantGoals, updateColdCallGoalsAndConsultants, coldCallTutorial, updateColdCallTutorial, processes, contratos, theme, hiringPipelineColumns,
-    toggleTheme, updateConfig, resetLocalState, refetchCommissions, calculateCompetenceMonth, isGestorTaskDueOnDate, calculateNotifications,
+    toggleTheme, updateConfig, resetLocalState, refetchCommissions, calculateCompetenceMonth, isGestorTaskDueOnDate, calculateNotifications, onMarkAsRead, onMarkAllAsRead,
     addCandidate, updateCandidate, deleteCandidate, getCandidate: (id: string) => candidates.find(c => c.id === id), setCandidates,
     toggleChecklistItem, setChecklistDueDate: async (candidateId: string, itemId: string, dueDate: string) => {
       const candidate = candidates.find(c => c.id === candidateId);
@@ -1738,7 +1779,7 @@ const updateProcess = useCallback(async (id: string, updates: Partial<Process>, 
     weeklyTargets, weeklyTargetItems, weeklyTargetAssignments, metricLogs, dailyMetricsConfig, supportMaterialsV2, supportMaterialAssignments,
     leadTasks, gestorTasks, gestorTaskCompletions, financialEntries, formCadastros, formFiles, notifications, teamProductionGoals,
     coldCallLeads, coldCallLogs, coldCallConsultants, coldCallGoals, updateColdCallGoals, coldCallConsultantGoals, updateColdCallConsultantGoals, updateAllColdCallConsultantGoals, updateColdCallGoalsAndConsultants, coldCallTutorial, updateColdCallTutorial, processes, contratos, theme, hiringPipelineColumns,
-    toggleTheme, updateConfig, resetLocalState, refetchCommissions, calculateCompetenceMonth, isGestorTaskDueOnDate, calculateNotifications,
+    toggleTheme, updateConfig, resetLocalState, refetchCommissions, calculateCompetenceMonth, isGestorTaskDueOnDate, calculateNotifications, onMarkAsRead, onMarkAllAsRead,
     addCandidate, updateCandidate, deleteCandidate, toggleChecklistItem,
     addChecklistStage, updateChecklistStage, deleteChecklistStage, moveChecklistStage,
     addChecklistItem, updateChecklistItem, deleteChecklistItem, moveChecklistItem,
