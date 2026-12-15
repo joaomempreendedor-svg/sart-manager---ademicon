@@ -36,37 +36,7 @@ import { highlightText } from '@/lib/utils';
 import { Candidate, HiringPipelineColumn, HiringPipelineStageKey } from '@/types';
 import { hasRole } from '@/lib/teamMember';
 import { CandidateProcessModal } from '@/components/gestor/CandidateProcessModal';
-import { buildCandidateStageUpdates, getCandidateStageAction, getCandidateStageKey, getHiringStageLabel, normalizeHiringPipelineColumns } from '@/lib/hiringPipeline';
-
-const STAGE_PREREQUISITES: Partial<Record<HiringPipelineStageKey, HiringPipelineStageKey[]>> = {
-  'contatados': ['candidatos'],
-  'respondeu': ['contatados'],
-  'entrevista-agendada': ['respondeu'],
-  'compareceu-entrevista': ['entrevista-agendada'],
-  'faltou-entrevista': ['entrevista-agendada'],
-  'aprovado-gestor': ['compareceu-entrevista'],
-  'reprovado-gestor': ['compareceu-entrevista'],
-  'aprovacao-d1': ['aprovado-gestor'],
-  'documentacao-enviada': ['aprovacao-d1'],
-  'documentacao-nao-enviada': ['aprovacao-d1'],
-  'previa-cadastrada': ['documentacao-enviada', 'documentacao-nao-enviada'],
-  'previa-retificada': ['previa-cadastrada'],
-  'onboarding-liberado': ['previa-cadastrada'],
-  'onboarding-finalizado': ['onboarding-liberado'],
-  'onboarding-nao-finalizado': ['onboarding-liberado'],
-  'integracao-agendada': ['onboarding-finalizado', 'onboarding-nao-finalizado'],
-  'integracao-compareceu': ['integracao-agendada'],
-  'integracao-nao-compareceu': ['integracao-agendada'],
-  'integracao-finalizada': ['integracao-compareceu'],
-  'assinatura-contrato': ['integracao-finalizada'],
-  'contrato-assinado': ['assinatura-contrato'],
-  'contrato-nao-assinado': ['assinatura-contrato'],
-  'termo-nao-assinado': ['contrato-assinado', 'contrato-nao-assinado', 'assinatura-contrato'],
-  'termo-assinado': ['contrato-assinado', 'contrato-nao-assinado', 'assinatura-contrato', 'termo-nao-assinado'],
-  'acesso-ava': ['termo-assinado'],
-  'candidato-em-previa': ['acesso-ava'],
-  'autorizado': ['contrato-assinado'],
-};
+import { buildCandidateStageUpdates, getCandidateStageAction, getCandidateStageKey, getHiringStageBlockedReason as getBlockedReason, getHiringStageLabel, normalizeHiringPipelineColumns } from '@/lib/hiringPipeline';
 
 const WITHDRAWAL_ALLOWED_STAGE_KEYS: HiringPipelineStageKey[] = [
   'aprovado-gestor',
@@ -91,53 +61,9 @@ const WITHDRAWAL_ALLOWED_STAGE_KEYS: HiringPipelineStageKey[] = [
   'autorizado',
 ];
 
-const candidatePassedStage = (candidate: Candidate, stageKey: HiringPipelineStageKey): boolean => {
-  switch (stageKey) {
-    case 'candidatos': return true;
-    case 'contatados': return !!candidate.contactedDate;
-    case 'respondeu': return !!candidate.respondedDate;
-    case 'entrevista-agendada': return !!candidate.interviewScheduledDate;
-    case 'compareceu-entrevista': return !!candidate.interviewAttendedDate || !!candidate.interviewConductedDate;
-    case 'faltou-entrevista': return !!candidate.interviewNoShowDate || !!candidate.faltouDate;
-    case 'aprovado-gestor': return !!candidate.managerApprovedDate;
-    case 'reprovado-gestor': return !!candidate.managerRejectedDate;
-    case 'aprovacao-d1': return !!candidate.d1ApprovalDate;
-    case 'documentacao-enviada': return !!candidate.documentationSentDate;
-    case 'documentacao-nao-enviada': return !!candidate.documentationNotSentDate;
-    case 'previa-cadastrada': return !!candidate.previewRegisteredDate;
-    case 'previa-retificada': return !!candidate.previewRectifiedDate;
-    case 'onboarding-liberado': return !!candidate.onboardingReleasedDate || !!candidate.onboardingOnlineDate;
-    case 'onboarding-finalizado': return !!candidate.onboardingFinishedDate;
-    case 'onboarding-nao-finalizado': return !!candidate.onboardingNotFinishedDate;
-    case 'integracao-agendada': return !!candidate.integrationScheduledDate || !!candidate.integrationPresencialDate;
-    case 'integracao-compareceu': return !!candidate.integrationAttendedDate;
-    case 'integracao-nao-compareceu': return !!candidate.integrationNoShowDate;
-    case 'integracao-finalizada': return !!candidate.integrationFinishedDate;
-    case 'assinatura-contrato': return !!candidate.contractSignatureDate;
-    case 'contrato-assinado': return !!candidate.contractSignedDate;
-    case 'contrato-nao-assinado': return !!candidate.contractNotSignedDate;
-    case 'termo-nao-assinado': return !!candidate.confidentialityNotSignedDate;
-    case 'termo-assinado': return !!candidate.confidentialitySignedDate;
-    case 'acesso-ava': return !!candidate.avaAccessDate;
-    case 'candidato-em-previa': return !!candidate.awaitingPreviewDate;
-    case 'autorizado': return !!candidate.authorizedDate;
-    default: return true;
-  }
-};
-
 const canRegisterWithdrawal = (candidate: Candidate) => {
   const stageKey = getCandidateStageKey(candidate);
   return WITHDRAWAL_ALLOWED_STAGE_KEYS.includes(stageKey);
-};
-
-const getBlockedReason = (candidate: Candidate, targetStageKey: HiringPipelineStageKey): string | null => {
-  const prerequisites = STAGE_PREREQUISITES[targetStageKey];
-  if (!prerequisites) return null;
-  const passed = prerequisites.some((req) => candidatePassedStage(candidate, req));
-  if (passed) return null;
-  const labels = prerequisites.map((req) => getHiringStageLabel(req));
-  if (labels.length === 1) return `Candidato precisa passar por "${labels[0]}" antes.`;
-  return `Candidato precisa passar por uma das etapas: ${labels.map((l) => `"${l}"`).join(' ou ')}.`;
 };
 
 interface SuggestedMessageModalProps {

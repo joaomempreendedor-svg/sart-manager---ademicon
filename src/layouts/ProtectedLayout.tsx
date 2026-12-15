@@ -4,6 +4,7 @@ import { useAuth } from '@/context/AuthContext';
 import { useApp } from '@/context/AppContext';
 import { UserRole } from '@/types';
 import { Loader2 } from 'lucide-react';
+import { PendencyPopup } from '@/components/PendencyPopup';
 
 interface ProtectedLayoutProps {
   allowedRoles: UserRole[];
@@ -44,5 +45,11 @@ export const ProtectedLayout: React.FC<ProtectedLayoutProps> = ({ allowedRoles }
     return <Navigate to="/gestor/dashboard" replace />;
   }
 
-  return <Outlet />;
+  return (
+    <>
+      <Outlet />
+      {/* Popup fixo de pendências de contratação (gestor/secretaria) */}
+      <PendencyPopup />
+    </>
+  );
 };
