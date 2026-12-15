@@ -21,8 +21,8 @@ export const DEFAULT_HIRING_PIPELINE_COLUMNS: HiringPipelineColumn[] = [
   { id: 'faltou-entrevista', stageKey: 'faltou-entrevista', title: 'Faltou na Entrevista', color: 'red', ownerRole: 'SECRETARIA',
     description: 'Candidato não compareceu. Tentar reagendar ou encerrar o contato.',
     suggestedMessage: 'Notei que você não pôde comparecer à entrevista. Gostaria de reagendar para outro dia/horário?' },
-  { id: 'aprovado-gestor', stageKey: 'aprovado-gestor', title: 'Aprovado pelo Gestor', color: 'green', ownerRole: 'GESTOR',
-    description: 'Gestor aprovou o candidato. Seguir para validação D+1 e início da documentação.',
+  { id: 'aprovado-gestor', stageKey: 'aprovado-gestor', title: 'Aprovado pelo Gestor', color: 'green', ownerRole: 'SECRETARIA',
+    description: 'Gestor já aprovou o candidato. A secretaria inicia a validação D+1 e a coleta da documentação.',
     suggestedMessage: 'Parabéns! Você foi aprovado(a) na entrevista. Agora vamos seguir com os próximos passos da documentação.' },
   { id: 'reprovado-gestor', stageKey: 'reprovado-gestor', title: 'Reprovado pelo Gestor', color: 'red', ownerRole: 'GESTOR',
     description: 'Gestor reprovou o candidato nesta etapa do processo.',
@@ -246,6 +246,11 @@ export const buildCandidateStageUpdates = (
     pipelineStageKey: stageKey,
     status,
     lastUpdatedAt: now,
+    // Mudar de etapa limpa a baixa de pendência anterior: a pendência da
+    // nova etapa nasce ativa novamente.
+    pendencyDismissedStageKey: undefined,
+    pendencyDismissedAt: undefined,
+    pendencyDismissedBy: undefined,
   };
 
   switch (stageKey) {
@@ -470,17 +475,18 @@ const STAGE_ACTIONS: Record<HiringPipelineStageKey, Omit<CandidateStageAction, '
   },
   'faltou-entrevista': {
     ownerRole: 'SECRETARIA', tone: 'attention', badgeLabel: 'Pendência sinalizada',
-    title: 'Reagendar a entrevista ou encerrar o contato',
-    description: 'O candidato não compareceu. Entrar em contato, oferecer um novo horário e reagendar — ou encerrar o processo se não houver retorno.',
+    title: 'Entrar em contato após a falta na entrevista',
+    description: 'O candidato não compareceu. Entrar em contato para entender o motivo e oferecer um novo horário; o reagendamento em si é feito pelo card/processo.',
     requirement: 'Só avança quando a entrevista for reagendada.',
     advanceCtaLabel: 'Reagendar entrevista',
   },
   'aprovado-gestor': {
-    ownerRole: 'GESTOR', tone: 'pending', badgeLabel: 'Ação necessária',
-    title: 'Gestor aprovou — seguir para a validação D+1',
-    description: 'Aprovação registrada. A secretaria segue com a validação de D+1 e a coleta da documentação.',
-    alsoInvolved: 'Secretaria conduz a validação D+1 e pede a documentação.',
-    requirement: 'Só avança quando a validação D+1 for concluída.',
+    ownerRole: 'SECRETARIA', tone: 'pending', badgeLabel: 'Ação necessária',
+    title: 'Iniciar a validação D+1 do candidato aprovado',
+    description: 'O gestor já aprovou o candidato na entrevista. A secretaria inicia agora a validação de D+1 e a coleta da documentação.',
+    alsoInvolved: 'Gestor já concluiu a decisão ao aprovar o candidato.',
+    requirement: 'Só avança quando a validação D+1 for iniciada.',
+    advanceCtaLabel: 'Iniciar validação D+1',
   },
   'reprovado-gestor': {
     ownerRole: 'GESTOR', tone: 'attention', badgeLabel: 'Processo encerrado',
@@ -547,8 +553,8 @@ const STAGE_ACTIONS: Record<HiringPipelineStageKey, Omit<CandidateStageAction, '
   },
   'integracao-nao-compareceu': {
     ownerRole: 'SECRETARIA', tone: 'attention', badgeLabel: 'Pendência sinalizada',
-    title: 'Reagendar a integração presencial',
-    description: 'O candidato não compareceu à integração. Combinar uma nova data e confirmar a presença.',
+    title: 'Entrar em contato após a falta na integração',
+    description: 'O candidato não compareceu à integração. Entrar em contato para entender o motivo e combinar uma nova data; o reagendamento é feito pelo card/processo.',
     requirement: 'Só avança quando a integração for reagendada.',
     advanceCtaLabel: 'Reagendar integração',
   },
@@ -628,7 +634,10 @@ export const getCandidateStageAction = (
   ownerRoleOverride?: 'GESTOR' | 'SECRETARIA',
 ): CandidateStageAction => {
   const base = STAGE_ACTIONS[stageKey] || STAGE_ACTIONS.candidatos;
-  const ownerRole = ownerRoleOverride || base.ownerRole;
+  // Regra do processo: aprovado pelo gestor, quem toca o próximo passo é a
+  // secretaria (o gestor já decidiu ao aprovar) — vale mesmo se a coluna
+  // salva no banco ainda estiver com o responsável antigo.
+  const ownerRole = stageKey === 'aprovado-gestor' ? 'SECRETARIA' : (ownerRoleOverride || base.ownerRole);
   return {
     ...base,
     stageKey,
@@ -659,6 +668,7 @@ const PRIMARY_ADVANCE_STAGE_BY_KEY: Partial<Record<HiringPipelineStageKey, Hirin
   'onboarding-nao-finalizado': 'onboarding-finalizado',
   'integracao-nao-compareceu': 'integracao-agendada',
   'contrato-nao-assinado': 'contrato-assinado',
+  'contrato-assinado': 'termo-nao-assinado',
 };
 
 /**
@@ -667,6 +677,50 @@ const PRIMARY_ADVANCE_STAGE_BY_KEY: Partial<Record<HiringPipelineStageKey, Hirin
  * reagendar; termo não assinado → termo assinado) e, para o fluxo linear,
  * pula as etapas-irmãs de pendência logo à frente.
  */
+/**
+ * O que o botão "Já fiz" do popup de pendências faz em cada etapa — definido
+ * etapa por etapa com o gestor/secretaria:
+ * - 'advance': a ação interna conclui a etapa (agendar, cadastrar prévia,
+ *   liberar AVA...) → avança para a próxima etapa;
+ * - 'dismiss': a etapa aguarda um fato do candidato (responder, enviar,
+ *   assinar, comparecer, concluir...) → "Já fiz" só baixa a pendência
+ *   (gravada no candidato até mudar de etapa), sem avançar;
+ * - 'approve-or-reject': decisão do gestor na entrevista, com dois botões.
+ */
+export type HiringPendencyAction =
+  | { kind: 'advance'; targetStageKey: HiringPipelineStageKey }
+  | { kind: 'dismiss' }
+  | { kind: 'approve-or-reject' };
+
+export const HIRING_PENDENCY_DISMISS_STAGE_KEYS: HiringPipelineStageKey[] = [
+  'contatados',
+  'entrevista-agendada',
+  'faltou-entrevista',
+  'aprovacao-d1',
+  'documentacao-nao-enviada',
+  'previa-cadastrada',
+  'onboarding-liberado',
+  'onboarding-nao-finalizado',
+  'integracao-agendada',
+  'integracao-nao-compareceu',
+  'assinatura-contrato',
+  'contrato-nao-assinado',
+  'termo-nao-assinado',
+  'candidato-em-previa',
+];
+
+export const getHiringPendencyAction = (
+  stageKey: HiringPipelineStageKey,
+  columns: HiringPipelineColumn[],
+): HiringPendencyAction | undefined => {
+  if (stageKey === 'autorizado' || stageKey === 'reprovado-gestor') return undefined;
+  if (stageKey === 'compareceu-entrevista') return { kind: 'approve-or-reject' };
+  if (HIRING_PENDENCY_DISMISS_STAGE_KEYS.includes(stageKey)) return { kind: 'dismiss' };
+  if (stageKey === 'contrato-assinado') return { kind: 'advance', targetStageKey: 'termo-nao-assinado' };
+  const targetStageKey = getPrimaryAdvanceStageKey(stageKey, columns);
+  return targetStageKey ? { kind: 'advance', targetStageKey } : undefined;
+};
+
 /**
  * Pendências notificáveis de contratação para o papel do usuário logado.
  *
@@ -699,6 +753,9 @@ export const buildHiringPendingNotifications = (
     const stageKey = getCandidateStageKey(candidate);
     // Processo encerrado/concluído: nada pendente para ninguém.
     if (stageKey === 'autorizado' || stageKey === 'reprovado-gestor') return;
+
+    // Pendência já baixada com "Já fiz" nesta etapa: não volta até mudar de etapa.
+    if (candidate.pendencyDismissedStageKey === stageKey) return;
 
     const column = columnsByKey.get(stageKey);
     const action = getCandidateStageAction(stageKey, column?.ownerRole);

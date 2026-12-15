@@ -4,6 +4,7 @@ import toast from 'react-hot-toast';
 import {
   BarChart3,
   Calendar,
+  CheckCircle2,
   Copy,
   Edit2,
   Eye,
@@ -669,6 +670,7 @@ const HiringPipeline = () => {
                   const wasRescheduled = (candidate.rescheduledCount || 0) > 0;
                   const canWithdraw = canRegisterWithdrawal(candidate);
                   const stageAction = getCandidateStageAction(currentStage, stage.ownerRole);
+                  const isPendencyDismissed = candidate.pendencyDismissedStageKey === currentStage;
 
                   return (
                     <div
@@ -706,7 +708,19 @@ const HiringPipeline = () => {
                               Motivo: {candidate.withdrawalReasonOption || candidate.withdrawalReason}
                             </p>
                           )}
-                          {!hasWithdrawn && (
+                          {!hasWithdrawn && isPendencyDismissed && (
+                            <p
+                              className="mt-2 flex items-start gap-1.5 rounded-lg border border-green-200 bg-green-50 px-2 py-1.5 text-[10px] font-semibold leading-snug text-green-800 dark:border-green-800 dark:bg-green-900/20 dark:text-green-300"
+                              title={stageAction.description}
+                            >
+                              <CheckCircle2 className="mt-px h-3 w-3 flex-shrink-0" />
+                              <span>
+                                Pendência baixada{candidate.pendencyDismissedAt ? ` em ${new Date(candidate.pendencyDismissedAt).toLocaleDateString('pt-BR')}` : ''}
+                                {candidate.pendencyDismissedBy ? ` por ${candidate.pendencyDismissedBy}` : ''} — aguardando a próxima etapa
+                              </span>
+                            </p>
+                          )}
+                          {!hasWithdrawn && !isPendencyDismissed && (
                             <p
                               className={`mt-2 flex items-start gap-1.5 rounded-lg border px-2 py-1.5 text-[10px] font-semibold leading-snug ${
                                 stageAction.tone === 'done'

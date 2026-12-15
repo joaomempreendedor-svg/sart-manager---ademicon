@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
-import { AlertTriangle, ArrowRight, CheckCircle2, Loader2, ShieldCheck, UserRound } from 'lucide-react';
+import { AlertTriangle, ArrowRight, CheckCircle2, ChevronUp, Loader2, ShieldCheck, UserRound, X, XCircle } from 'lucide-react';
 
 import { useApp } from '@/context/AppContext';
 import { useAuth } from '@/context/AuthContext';
@@ -9,10 +9,10 @@ import {
   buildCandidateStageUpdates,
   getCandidateStageAction,
   getCandidateStageKey,
+  getHiringPendencyAction,
   getHiringStageBlockedReason,
-  getPrimaryAdvanceStageKey,
 } from '@/lib/hiringPipeline';
-import { Notification } from '@/types';
+import { Candidate, HiringPipelineStageKey, Notification } from '@/types';
 
 const getCandidateIdFromNotification = (notification: Notification): string | null => {
   if (!notification.link) return null;
@@ -34,11 +34,15 @@ const formatDateBR = (value?: string) => {
 /**
  * Popup fixo de pendências do papel do usuário logado (Gestor ou Secretaria).
  *
- * Fica na tela enquanto houver pendência da etapa atual dos candidatos, sem
- * botão de fechar: cada item tem "Já fiz", que avança o candidato para a
- * próxima etapa do fluxo (respeitando os pré-requisitos do pipeline), e o
- * atalho para abrir o processo. Na página do pipeline o popup some para não
- * bloquear o trabalho nos cards — e volta se ainda houver pendência ao sair.
+ * Fica na tela enquanto houver pendência; o X minimiza para um selo
+ * flutuante com a contagem (reabre sozinho se chegar pendência nova). O que cada
+ * botão faz depende da etapa (definido com o gestor/secretaria):
+ * - ação interna que conclui a etapa → "Já fiz" avança o candidato;
+ * - etapa que aguarda fato do candidato → "Já fiz" só baixa a pendência
+ *   (gravada no candidato até ele mudar de etapa);
+ * - entrevista realizada → Aprovar / Reprovar direto no popup.
+ * Na página do pipeline o popup some para não bloquear os cards — e volta
+ * ao sair se ainda houver pendência.
  */
 export const PendencyPopup: React.FC = () => {
   const { user } = useAuth();
@@ -46,6 +50,8 @@ export const PendencyPopup: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const [movingId, setMovingId] = useState<string | null>(null);
+  const [isMinimized, setIsMinimized] = useState(false);
+  const knownPendencyIdsRef = useRef<string[]>([]);
 
   const role = (user?.role || '').toUpperCase();
   const isManagerOrSecretary = role === 'GESTOR' || role === 'ADMIN' || role === 'SECRETARIA';
@@ -53,41 +59,85 @@ export const PendencyPopup: React.FC = () => {
 
   const pendencies = notifications.filter((notification) => notification.type === 'hiring_pending');
 
+  // Se chegar pendência nova enquanto minimizado, o card reabre sozinho.
+  useEffect(() => {
+    const currentIds = pendencies.map((notification) => notification.id);
+    const hasNewPendency = currentIds.some((id) => !knownPendencyIdsRef.current.includes(id));
+    if (hasNewPendency) setIsMinimized(false);
+    knownPendencyIdsRef.current = currentIds;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendencies.length, pendencies.map((notification) => notification.id).join(',')]);
+
   if (!isManagerOrSecretary || isOnHiringPipeline || pendencies.length === 0) return null;
+
+  // Minimizado: selo flutuante com a contagem, clicável para reabrir o card.
+  if (isMinimized) {
+    return (
+      <button
+        onClick={() => setIsMinimized(false)}
+        className="fixed bottom-4 right-4 z-[70] inline-flex items-center gap-2 rounded-full bg-amber-500 px-4 py-2.5 text-sm font-bold text-white shadow-lg transition hover:bg-amber-600"
+        title="Mostrar pendências"
+      >
+        <AlertTriangle className="h-4 w-4" />
+        {pendencies.length} {pendencies.length === 1 ? 'pendência' : 'pendências'}
+        <ChevronUp className="h-4 w-4" />
+      </button>
+    );
+  }
 
   const roleLabel = role === 'SECRETARIA' ? 'Secretaria' : 'Gestor';
 
-  const handleAlreadyDone = async (notification: Notification) => {
+  const findNotificationCandidate = (notification: Notification): Candidate | undefined => {
     const candidateId = getCandidateIdFromNotification(notification);
-    const candidate = candidateId ? candidates.find((item) => item.id === candidateId) : undefined;
+    return candidateId ? candidates.find((item) => item.id === candidateId) : undefined;
+  };
+
+  const handleAdvance = async (notification: Notification, targetStageKey: HiringPipelineStageKey) => {
+    const candidate = findNotificationCandidate(notification);
+    if (!candidate) {
+      toast.error('Candidato não encontrado. Atualize a página.');
+      return;
+    }
+
+    const blockedReason = getHiringStageBlockedReason(candidate, targetStageKey);
+    if (blockedReason) {
+      toast.error(`🔒 ${blockedReason}`, { duration: 4000 });
+      return;
+    }
+
+    const targetColumn = hiringPipelineColumns.find((column) => column.stageKey === targetStageKey);
+    const movingKey = `${notification.id}:${targetStageKey}`;
+    setMovingId(movingKey);
+    try {
+      await updateCandidate(candidate.id, buildCandidateStageUpdates(candidate, targetStageKey));
+      toast.success(`"${candidate.name}" avançou para "${targetColumn?.title || targetStageKey}".`);
+    } catch {
+      toast.error('Erro ao avançar a etapa. Tente pelo pipeline.');
+    } finally {
+      setMovingId(null);
+    }
+  };
+
+  const handleDismiss = async (notification: Notification) => {
+    const candidate = findNotificationCandidate(notification);
     if (!candidate) {
       toast.error('Candidato não encontrado. Atualize a página.');
       return;
     }
 
     const currentStageKey = getCandidateStageKey(candidate);
-    const nextStageKey = getPrimaryAdvanceStageKey(currentStageKey, hiringPipelineColumns);
-    const nextColumn = nextStageKey
-      ? hiringPipelineColumns.find((column) => column.stageKey === nextStageKey)
-      : undefined;
-
-    if (!nextStageKey || !nextColumn) {
-      toast.success('Nada mais a avançar para este candidato.');
-      return;
-    }
-
-    const blockedReason = getHiringStageBlockedReason(candidate, nextStageKey);
-    if (blockedReason) {
-      toast.error(`🔒 ${blockedReason}`, { duration: 4000 });
-      return;
-    }
-
+    const now = new Date().toISOString();
     setMovingId(notification.id);
     try {
-      await updateCandidate(candidate.id, buildCandidateStageUpdates(candidate, nextStageKey));
-      toast.success(`"${candidate.name}" avançou para "${nextColumn.title}".`);
+      await updateCandidate(candidate.id, {
+        pendencyDismissedStageKey: currentStageKey,
+        pendencyDismissedAt: now,
+        pendencyDismissedBy: user?.name || roleLabel,
+        lastUpdatedAt: now,
+      });
+      toast.success(`Pendência de "${candidate.name}" baixada nesta etapa.`);
     } catch {
-      toast.error('Erro ao avançar a etapa. Tente pelo pipeline.');
+      toast.error('Erro ao baixar a pendência. Tente pelo pipeline.');
     } finally {
       setMovingId(null);
     }
@@ -108,15 +158,22 @@ export const PendencyPopup: React.FC = () => {
               {role === 'SECRETARIA'
                 ? <ShieldCheck className="h-3.5 w-3.5 text-purple-600 dark:text-purple-300" />
                 : <UserRound className="h-3.5 w-3.5 text-blue-600 dark:text-blue-300" />}
-              Ações de {roleLabel} aguardando — este aviso fica até você concluir cada uma
+              Ações de {roleLabel} aguardando — feche para minimizar ou conclua cada uma
             </p>
           </div>
+          <button
+            onClick={() => setIsMinimized(true)}
+            className="ml-auto flex-shrink-0 rounded-full p-1.5 text-gray-500 transition hover:bg-amber-100 hover:text-gray-700 dark:text-gray-300 dark:hover:bg-amber-900/40"
+            title="Fechar (minimizar para o canto da tela)"
+            aria-label="Fechar pendências"
+          >
+            <X className="h-5 w-5" />
+          </button>
         </div>
 
         <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto p-4">
           {pendencies.map((notification) => {
-            const candidateId = getCandidateIdFromNotification(notification);
-            const candidate = candidateId ? candidates.find((item) => item.id === candidateId) : undefined;
+            const candidate = findNotificationCandidate(notification);
             const currentStageKey = candidate ? getCandidateStageKey(candidate) : null;
             const currentColumn = currentStageKey
               ? hiringPipelineColumns.find((column) => column.stageKey === currentStageKey)
@@ -124,13 +181,13 @@ export const PendencyPopup: React.FC = () => {
             const action = currentStageKey
               ? getCandidateStageAction(currentStageKey, currentColumn?.ownerRole)
               : null;
-            const nextStageKey = currentStageKey
-              ? getPrimaryAdvanceStageKey(currentStageKey, hiringPipelineColumns)
+            const pendencyAction = currentStageKey
+              ? getHiringPendencyAction(currentStageKey, hiringPipelineColumns)
               : undefined;
-            const nextColumn = nextStageKey
-              ? hiringPipelineColumns.find((column) => column.stageKey === nextStageKey)
+            const advanceTarget = pendencyAction?.kind === 'advance' ? pendencyAction.targetStageKey : undefined;
+            const advanceColumn = advanceTarget
+              ? hiringPipelineColumns.find((column) => column.stageKey === advanceTarget)
               : undefined;
-            const isMoving = movingId === notification.id;
 
             return (
               <div
@@ -148,15 +205,58 @@ export const PendencyPopup: React.FC = () => {
                   <p className="mt-1 text-xs font-semibold text-gray-400 dark:text-gray-500">{action.requirement}</p>
                 )}
                 <div className="mt-3 flex gap-2">
-                  <button
-                    onClick={() => handleAlreadyDone(notification)}
-                    disabled={isMoving || !nextColumn}
-                    title={nextColumn ? `Avançar para ${nextColumn.title}` : 'Sem próxima etapa'}
-                    className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-green-600 px-3 py-2 text-sm font-bold text-white transition hover:bg-green-700 disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    {isMoving ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
-                    Já fiz{nextColumn ? ` — avançar p/ ${nextColumn.title}` : ''}
-                  </button>
+                  {pendencyAction?.kind === 'approve-or-reject' ? (
+                    <>
+                      <button
+                        onClick={() => handleAdvance(notification, 'aprovado-gestor')}
+                        disabled={movingId !== null}
+                        className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-green-600 px-3 py-2 text-sm font-bold text-white transition hover:bg-green-700 disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        {movingId === `${notification.id}:aprovado-gestor`
+                          ? <Loader2 className="h-4 w-4 animate-spin" />
+                          : <CheckCircle2 className="h-4 w-4" />}
+                        Aprovar
+                      </button>
+                      <button
+                        onClick={() => handleAdvance(notification, 'reprovado-gestor')}
+                        disabled={movingId !== null}
+                        className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-red-600 px-3 py-2 text-sm font-bold text-white transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        {movingId === `${notification.id}:reprovado-gestor`
+                          ? <Loader2 className="h-4 w-4 animate-spin" />
+                          : <XCircle className="h-4 w-4" />}
+                        Reprovar
+                      </button>
+                    </>
+                  ) : pendencyAction?.kind === 'dismiss' ? (
+                    <button
+                      onClick={() => handleDismiss(notification)}
+                      disabled={movingId === notification.id}
+                      title="Baixar a pendência nesta etapa (candidato continua aguardando o fato dele)"
+                      className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-green-600 px-3 py-2 text-sm font-bold text-white transition hover:bg-green-700 disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      {movingId === notification.id
+                        ? <Loader2 className="h-4 w-4 animate-spin" />
+                        : <CheckCircle2 className="h-4 w-4" />}
+                      Já fiz — baixar pendência
+                    </button>
+                  ) : (
+                    <button
+                      onClick={() => advanceTarget && handleAdvance(notification, advanceTarget)}
+                      disabled={movingId !== null || !advanceColumn}
+                      title={advanceColumn ? `Avançar para ${advanceColumn.title}` : 'Sem próxima etapa'}
+                      className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-green-600 px-3 py-2 text-sm font-bold text-white transition hover:bg-green-700 disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      {movingId?.startsWith(notification.id)
+                        ? <Loader2 className="h-4 w-4 animate-spin" />
+                        : <CheckCircle2 className="h-4 w-4" />}
+                      {action?.advanceCtaLabel && pendencyAction?.kind === 'advance' && currentStageKey === 'aprovado-gestor'
+                        ? action.advanceCtaLabel
+                        : advanceColumn
+                          ? `Já fiz — avançar p/ ${advanceColumn.title}`
+                          : 'Já fiz'}
+                    </button>
+                  )}
                   {notification.link && (
                     <button
                       onClick={() => navigate(notification.link as string)}
@@ -175,7 +275,7 @@ export const PendencyPopup: React.FC = () => {
 
         <div className="border-t border-gray-100 px-5 py-3 dark:border-slate-700">
           <p className="text-center text-xs text-gray-400">
-            Conclua cada pendência com “Já fiz” ou abra o processo em “Ver”. O aviso some quando tudo for concluído.
+            “Já fiz” avança a etapa quando a ação é sua; quando falta o candidato, só baixa a pendência. O aviso some quando tudo for concluído.
           </p>
         </div>
       </div>
