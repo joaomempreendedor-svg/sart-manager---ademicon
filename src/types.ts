@@ -158,6 +158,10 @@ export interface Candidate {
   confidentialitySignedDate?: string;
   /** Acesso ao AVA liberado/enviado ao candidato. */
   avaAccessDate?: string;
+  /** Etapa cuja pendência foi baixada com "Já fiz" sem avançar (vale até mudar de etapa). */
+  pendencyDismissedStageKey?: HiringPipelineStageKey;
+  pendencyDismissedAt?: string;
+  pendencyDismissedBy?: string;
   acompanhamento90DiasDate?: string;
   authorizedDate?: string;
   reprovadoDate?: string;
