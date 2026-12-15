@@ -825,7 +825,10 @@ export const TeamInfoCenter = () => {
       const isPrevia = !isAuthorized && (
         stageKey === 'candidato-em-previa' ||
         stageKey === 'previa-cadastrada' ||
-        stageKey === 'previa-retificada'
+        stageKey === 'previa-retificada' ||
+        stageKey === 'termo-nao-assinado' ||
+        stageKey === 'termo-assinado' ||
+        stageKey === 'acesso-ava'
       );
       if (!isAuthorized && !isPrevia) return;
 

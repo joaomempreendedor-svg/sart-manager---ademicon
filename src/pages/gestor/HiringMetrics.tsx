@@ -95,6 +95,10 @@ const WITHDRAWAL_ALLOWED_STAGE_KEYS: HiringPipelineStageKey[] = [
   'assinatura-contrato',
   'contrato-assinado',
   'contrato-nao-assinado',
+  'termo-nao-assinado',
+  'termo-assinado',
+  'acesso-ava',
+  'candidato-em-previa',
   'autorizado',
 ];
 
@@ -162,6 +166,9 @@ const FUNNEL_LAYOUT: FunnelConfig[] = [
     positiveStageKey: 'contrato-assinado',
     negativeStageKey: 'contrato-nao-assinado',
   },
+  { type: 'stage', stageKey: 'termo-nao-assinado', description: 'Termo de confidencialidade ainda não assinado.' },
+  { type: 'stage', stageKey: 'termo-assinado', description: 'Termo de confidencialidade assinado.' },
+  { type: 'stage', stageKey: 'acesso-ava', description: 'Acesso ao AVA liberado ao candidato.' },
   { type: 'stage', stageKey: 'candidato-em-previa', description: 'Candidato está na etapa final de prévia.' },
   { type: 'stage', stageKey: 'autorizado', description: 'Fechamento final do processo.' },
 ];
@@ -538,6 +545,9 @@ const HiringMetrics = () => {
         case 'assinatura-contrato': return !!candidate.contractSignatureDate;
         case 'contrato-assinado': return !!candidate.contractSignedDate;
         case 'contrato-nao-assinado': return !!candidate.contractNotSignedDate;
+        case 'termo-nao-assinado': return !!candidate.confidentialityNotSignedDate;
+        case 'termo-assinado': return !!candidate.confidentialitySignedDate;
+        case 'acesso-ava': return !!candidate.avaAccessDate;
         case 'candidato-em-previa': return !!candidate.awaitingPreviewDate;
         case 'autorizado': return !!candidate.authorizedDate;
         default: return false;

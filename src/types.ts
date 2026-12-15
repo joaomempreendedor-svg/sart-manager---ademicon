@@ -25,6 +25,20 @@ export type HiringPipelineStageKey =
   | 'previa-cadastrada'
   | 'previa-retificada'
   | 'onboarding-liberado'
+  | 'onboarding-finalizado'
+  | 'onboarding-nao-finalizado'
+  | 'integracao-agendada'
+  | 'integracao-nao-compareceu'
+  | 'integracao-compareceu'
+  | 'integracao-finalizada'
+  | 'assinatura-contrato'
+  | 'contrato-assinado'
+  | 'contrato-nao-assinado'
+  | 'termo-nao-assinado'
+  | 'termo-assinado'
+  | 'acesso-ava'
+  | 'candidato-em-previa'
+  | 'autorizado';
 
 export interface InterviewScores {
   basicProfile: number;
@@ -138,6 +152,12 @@ export interface Candidate {
   contractSignatureDate?: string;
   contractSignedDate?: string;
   contractNotSignedDate?: string;
+  /** Termo de confidencialidade ainda não assinado (cobrança registrada). */
+  confidentialityNotSignedDate?: string;
+  /** Termo de confidencialidade assinado. */
+  confidentialitySignedDate?: string;
+  /** Acesso ao AVA liberado/enviado ao candidato. */
+  avaAccessDate?: string;
   acompanhamento90DiasDate?: string;
   authorizedDate?: string;
   reprovadoDate?: string;

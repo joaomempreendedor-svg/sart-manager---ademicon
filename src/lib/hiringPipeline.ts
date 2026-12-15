@@ -72,6 +72,15 @@ export const DEFAULT_HIRING_PIPELINE_COLUMNS: HiringPipelineColumn[] = [
   { id: 'contrato-nao-assinado', stageKey: 'contrato-nao-assinado', title: 'Contrato Não Assinado', color: 'red', ownerRole: 'GESTOR',
     description: 'Contrato ainda não foi assinado pelo candidato.',
     suggestedMessage: 'Notamos que o contrato ainda não foi assinado. Posso te ajudar com alguma dúvida sobre ele?' },
+  { id: 'termo-nao-assinado', stageKey: 'termo-nao-assinado', title: 'Termo Não Assinado', color: 'orange', ownerRole: 'SECRETARIA',
+    description: 'Termo de confidencialidade ainda não assinado. Secretaria deve cobrar a assinatura (WhatSign) e o gestor deve orientar o candidato.',
+    suggestedMessage: 'Olá! Notei que o termo de confidencialidade ainda está pendente de assinatura. Pode assiná-lo pelo link que te enviei? Assim que estiver assinado, liberamos seu acesso ao AVA.' },
+  { id: 'termo-assinado', stageKey: 'termo-assinado', title: 'Termo Assinado', color: 'green', ownerRole: 'SECRETARIA',
+    description: 'Termo de confidencialidade assinado. Secretaria deve confirmar a assinatura e liberar o acesso ao AVA.',
+    suggestedMessage: 'Recebemos seu termo de confidencialidade assinado! Agora vou liberar seu acesso ao AVA para você iniciar os cursos.' },
+  { id: 'acesso-ava', stageKey: 'acesso-ava', title: 'Acesso ao AVA', color: 'blue', ownerRole: 'SECRETARIA',
+    description: 'Acesso ao AVA liberado/enviado ao candidato. Confirmar que ele conseguiu acessar antes de seguir para Candidato em Prévia.',
+    suggestedMessage: 'Seu acesso ao AVA já foi liberado! Verifique seu e-mail/WhatsApp com o login e me confirme quando conseguir acessar para iniciarmos os cursos.' },
   { id: 'candidato-em-previa', stageKey: 'candidato-em-previa', title: 'Candidato em Prévia', color: 'yellow', ownerRole: 'SECRETARIA',
     description: 'Candidato na etapa final de acompanhamento de prévia.',
     suggestedMessage: 'Você está na etapa final do processo! Em breve finalizamos sua autorização.' },
@@ -101,6 +110,9 @@ export const getCandidateStageKey = (candidate: Candidate): HiringPipelineStageK
   if (candidate.status === 'Faltou') return 'faltou-entrevista';
   if (candidate.status === 'Desqualificado' || candidate.status === 'Reprovado') return 'reprovado-gestor';
   if (candidate.status === 'Autorizado' || candidate.authorizedDate) return 'autorizado';
+  if (candidate.avaAccessDate) return 'acesso-ava';
+  if (candidate.confidentialitySignedDate) return 'termo-assinado';
+  if (candidate.confidentialityNotSignedDate) return 'termo-nao-assinado';
   if (candidate.contractSignedDate) return 'contrato-assinado';
   if (candidate.contractNotSignedDate) return 'contrato-nao-assinado';
   if (candidate.contractSignatureDate) return 'assinatura-contrato';
@@ -158,7 +170,21 @@ export const normalizeHiringPipelineColumns = (columns?: HiringPipelineColumn[])
 
   DEFAULT_HIRING_PIPELINE_COLUMNS.forEach((column) => {
     if (usedKeys.has(column.stageKey)) return;
-    normalized.push(column);
+    // Insere a etapa que faltava na configuração salva na posição correta do
+    // fluxo (antes da próxima etapa padrão já existente), e não no final.
+    // É isso que coloca as etapas novas antes de "Candidato em Prévia" mesmo
+    // para pipelines já salvos no banco sem essas etapas.
+    const defaultIndex = DEFAULT_HIRING_PIPELINE_COLUMNS.findIndex((item) => item.stageKey === column.stageKey);
+    let insertAt = normalized.length;
+    for (let i = defaultIndex + 1; i < DEFAULT_HIRING_PIPELINE_COLUMNS.length; i += 1) {
+      const successorIndex = normalized.findIndex((item) => item.stageKey === DEFAULT_HIRING_PIPELINE_COLUMNS[i].stageKey);
+      if (successorIndex >= 0) {
+        insertAt = successorIndex;
+        break;
+      }
+    }
+    normalized.splice(insertAt, 0, column);
+    usedKeys.add(column.stageKey);
   });
 
   return normalized;
@@ -181,6 +207,9 @@ export const getLegacyStatusForStage = (stageKey: HiringPipelineStageKey): Candi
     case 'documentacao-nao-enviada':
     case 'previa-cadastrada':
     case 'previa-retificada':
+    case 'termo-nao-assinado':
+    case 'termo-assinado':
+    case 'acesso-ava':
     case 'candidato-em-previa':
       return 'Aguardando Prévia';
     case 'onboarding-liberado':
@@ -312,6 +341,15 @@ export const buildCandidateStageUpdates = (
       updates.contractSignatureDate = candidate.contractSignatureDate || now;
       updates.contractNotSignedDate = candidate.contractNotSignedDate || now;
       break;
+    case 'termo-nao-assinado':
+      updates.confidentialityNotSignedDate = candidate.confidentialityNotSignedDate || now;
+      break;
+    case 'termo-assinado':
+      updates.confidentialitySignedDate = candidate.confidentialitySignedDate || now;
+      break;
+    case 'acesso-ava':
+      updates.avaAccessDate = candidate.avaAccessDate || now;
+      break;
     case 'candidato-em-previa':
       updates.awaitingPreviewDate = candidate.awaitingPreviewDate || now;
       break;
@@ -359,6 +397,9 @@ export const buildCandidateTimeline = (candidate: Candidate): CandidateTimelineE
     { key: 'contractSignature', label: 'Contrato enviado para assinatura', date: candidate.contractSignatureDate },
     { key: 'contractSigned', label: 'Contrato assinado', date: candidate.contractSignedDate },
     { key: 'contractNotSigned', label: 'Contrato não assinado', date: candidate.contractNotSignedDate, isNegative: true },
+    { key: 'confidentialityNotSigned', label: 'Termo de confidencialidade não assinado', date: candidate.confidentialityNotSignedDate, isNegative: true },
+    { key: 'confidentialitySigned', label: 'Termo de confidencialidade assinado', date: candidate.confidentialitySignedDate },
+    { key: 'avaAccess', label: 'Acesso ao AVA liberado', date: candidate.avaAccessDate },
     { key: 'awaitingPreview', label: 'Em prévia', date: candidate.awaitingPreviewDate },
     { key: 'authorized', label: 'Autorizado', date: candidate.authorizedDate },
     { key: 'reprovado', label: 'Desistência registrada', date: candidate.reprovadoDate, isNegative: true },
@@ -368,4 +409,275 @@ export const buildCandidateTimeline = (candidate: Candidate): CandidateTimelineE
   return rawEvents
     .filter((event) => !!event.date)
     .sort((a, b) => new Date(a.date as string).getTime() - new Date(b.date as string).getTime());
+};
+
+/**
+ * O que precisa ser feito AGORA em cada etapa do processo, e por quem.
+ * É o texto exibido no cartão de status do processo (estilo "Pendência
+ * sinalizada" da foto) e na dica do card do pipeline: quem é o responsável
+ * (Secretaria ou Gestor), qual é a ação e o que precisa acontecer para o
+ * candidato avançar para a próxima etapa.
+ */
+export type CandidateStageActionTone = 'pending' | 'attention' | 'done';
+
+export interface CandidateStageAction {
+  stageKey: HiringPipelineStageKey;
+  ownerRole: 'GESTOR' | 'SECRETARIA';
+  title: string;
+  description: string;
+  /** Quem mais participa desta etapa, quando houver os dois lados. */
+  alsoInvolved?: string;
+  /** O que precisa acontecer para avançar. */
+  requirement?: string;
+  /** Rótulo do botão principal de avanço (padrão: "Avançar para {próxima etapa}"). */
+  advanceCtaLabel?: string;
+  tone: CandidateStageActionTone;
+  badgeLabel: string;
+}
+
+const STAGE_ACTIONS: Record<HiringPipelineStageKey, Omit<CandidateStageAction, 'stageKey'>> = {
+  candidatos: {
+    ownerRole: 'SECRETARIA', tone: 'pending', badgeLabel: 'Ação necessária',
+    title: 'Fazer o primeiro contato',
+    description: 'Enviar a mensagem de abordagem para o candidato e registrar o contato. Se ele não responder, fazer uma nova tentativa antes de seguir.',
+    requirement: 'Só avança quando o candidato for contatado.',
+  },
+  contatados: {
+    ownerRole: 'SECRETARIA', tone: 'pending', badgeLabel: 'Aguardando retorno',
+    title: 'Aguardar e cobrar o retorno do candidato',
+    description: 'O candidato já recebeu o primeiro contato. Fazer follow-up até ele responder demonstrando interesse.',
+    requirement: 'Só avança quando o candidato responder.',
+  },
+  respondeu: {
+    ownerRole: 'SECRETARIA', tone: 'pending', badgeLabel: 'Ação necessária',
+    title: 'Agendar a entrevista',
+    description: 'Propor dias e horários, confirmar a data com o candidato e avisá-lo dos detalhes (local ou link).',
+    requirement: 'Só avança quando a entrevista estiver agendada, com data e horário definidos.',
+  },
+  'entrevista-agendada': {
+    ownerRole: 'SECRETARIA', tone: 'pending', badgeLabel: 'Aguardando entrevista',
+    title: 'Confirmar a presença na entrevista',
+    description: 'Confirmar com o candidato o dia, o horário e o local da entrevista e lembrá-lo no dia anterior.',
+    requirement: 'Só avança quando o candidato comparecer à entrevista.',
+  },
+  'compareceu-entrevista': {
+    ownerRole: 'GESTOR', tone: 'pending', badgeLabel: 'Ação necessária — Gestor',
+    title: 'Avaliar e decidir a aprovação',
+    description: 'O gestor conduz/avalia a entrevista e registra a decisão: aprovado ou reprovado pelo gestor.',
+    alsoInvolved: 'Secretaria aguarda a decisão para dar os próximos passos.',
+    requirement: 'Só avança quando o gestor aprovar ou reprovar o candidato.',
+    advanceCtaLabel: 'Aprovar pelo gestor',
+  },
+  'faltou-entrevista': {
+    ownerRole: 'SECRETARIA', tone: 'attention', badgeLabel: 'Pendência sinalizada',
+    title: 'Reagendar a entrevista ou encerrar o contato',
+    description: 'O candidato não compareceu. Entrar em contato, oferecer um novo horário e reagendar — ou encerrar o processo se não houver retorno.',
+    requirement: 'Só avança quando a entrevista for reagendada.',
+    advanceCtaLabel: 'Reagendar entrevista',
+  },
+  'aprovado-gestor': {
+    ownerRole: 'GESTOR', tone: 'pending', badgeLabel: 'Ação necessária',
+    title: 'Gestor aprovou — seguir para a validação D+1',
+    description: 'Aprovação registrada. A secretaria segue com a validação de D+1 e a coleta da documentação.',
+    alsoInvolved: 'Secretaria conduz a validação D+1 e pede a documentação.',
+    requirement: 'Só avança quando a validação D+1 for concluída.',
+  },
+  'reprovado-gestor': {
+    ownerRole: 'GESTOR', tone: 'attention', badgeLabel: 'Processo encerrado',
+    title: 'Candidato reprovado pelo gestor',
+    description: 'Processo encerrado nesta etapa. Se necessário, a secretaria envia a mensagem de agradecimento e encerramento ao candidato.',
+    alsoInvolved: 'Secretaria envia a mensagem de encerramento ao candidato.',
+  },
+  'aprovacao-d1': {
+    ownerRole: 'SECRETARIA', tone: 'pending', badgeLabel: 'Ação necessária',
+    title: 'Validar o D+1 e pedir a documentação',
+    description: 'Concluir a validação de D+1 e solicitar ao candidato o envio da documentação completa.',
+    requirement: 'Só avança quando a validação D+1 estiver concluída.',
+  },
+  'documentacao-enviada': {
+    ownerRole: 'SECRETARIA', tone: 'pending', badgeLabel: 'Ação necessária',
+    title: 'Conferir a documentação e cadastrar a prévia',
+    description: 'Conferir se todos os documentos foram enviados corretamente e cadastrar a prévia no sistema.',
+    requirement: 'Só avança quando a prévia estiver cadastrada.',
+  },
+  'documentacao-nao-enviada': {
+    ownerRole: 'SECRETARIA', tone: 'attention', badgeLabel: 'Pendência sinalizada',
+    title: 'Cobrar o envio da documentação',
+    description: 'A documentação ainda está pendente. Enviar o link de envio novamente e cobrar o candidato até receber tudo.',
+    requirement: 'Só avança quando o candidato enviar a documentação.',
+    advanceCtaLabel: 'Marcar documentação como enviada',
+  },
+  'previa-cadastrada': {
+    ownerRole: 'SECRETARIA', tone: 'pending', badgeLabel: 'Aguardando prévia',
+    title: 'Acompanhar o retorno da prévia',
+    description: 'Prévia cadastrada. Acompanhar a análise e, se houver apontamento, retificar e recadastrar a prévia.',
+    requirement: 'Só avança quando a prévia estiver válida e o onboarding for liberado.',
+  },
+  'previa-retificada': {
+    ownerRole: 'SECRETARIA', tone: 'attention', badgeLabel: 'Pendência sinalizada',
+    title: 'Corrigir e recadastrar a prévia',
+    description: 'Houve um problema na prévia cadastrada. Corrigir o que foi apontado e recadastrar a prévia.',
+    requirement: 'Só avança quando a prévia corrigida estiver cadastrada.',
+    advanceCtaLabel: 'Recadastrar a prévia',
+  },
+  'onboarding-liberado': {
+    ownerRole: 'SECRETARIA', tone: 'pending', badgeLabel: 'Ação necessária',
+    title: 'Liberar o onboarding e cobrar a conclusão dos cursos',
+    description: 'Liberar o acesso ao onboarding/cursos e acompanhar até o candidato finalizar 100% da trilha.',
+    requirement: 'Só avança quando o onboarding for finalizado.',
+  },
+  'onboarding-finalizado': {
+    ownerRole: 'SECRETARIA', tone: 'pending', badgeLabel: 'Ação necessária',
+    title: 'Conferir os cursos finalizados e agendar a integração',
+    description: 'Confirmar no sistema que o candidato concluiu os cursos e agendar a integração presencial.',
+    requirement: 'Só avança quando a integração presencial estiver agendada.',
+  },
+  'onboarding-nao-finalizado': {
+    ownerRole: 'SECRETARIA', tone: 'attention', badgeLabel: 'Pendência sinalizada',
+    title: 'Cobrar a finalização do onboarding/cursos',
+    description: 'O candidato ainda não concluiu a trilha. Ajudar com dúvidas de acesso e cobrar a finalização.',
+    requirement: 'Só avança quando o onboarding for finalizado.',
+    advanceCtaLabel: 'Marcar onboarding como finalizado',
+  },
+  'integracao-agendada': {
+    ownerRole: 'SECRETARIA', tone: 'pending', badgeLabel: 'Aguardando integração',
+    title: 'Confirmar a presença na integração presencial',
+    description: 'Confirmar data, horário, endereço e orientações (ex.: levar notebook) com o candidato.',
+    requirement: 'Só avança quando o candidato comparecer à integração.',
+  },
+  'integracao-nao-compareceu': {
+    ownerRole: 'SECRETARIA', tone: 'attention', badgeLabel: 'Pendência sinalizada',
+    title: 'Reagendar a integração presencial',
+    description: 'O candidato não compareceu à integração. Combinar uma nova data e confirmar a presença.',
+    requirement: 'Só avança quando a integração for reagendada.',
+    advanceCtaLabel: 'Reagendar integração',
+  },
+  'integracao-compareceu': {
+    ownerRole: 'SECRETARIA', tone: 'pending', badgeLabel: 'Ação necessária',
+    title: 'Concluir a integração presencial',
+    description: 'Registrar a participação do candidato na integração e concluir esta etapa do processo.',
+    requirement: 'Só avança quando a integração for finalizada.',
+  },
+  'integracao-finalizada': {
+    ownerRole: 'SECRETARIA', tone: 'pending', badgeLabel: 'Ação necessária',
+    title: 'Seguir para a assinatura do contrato',
+    description: 'Integração concluída. Enviar o contrato para assinatura do candidato e acompanhar o retorno.',
+    alsoInvolved: 'Gestor acompanha a assinatura do contrato.',
+    requirement: 'Só avança quando o contrato for enviado para assinatura.',
+  },
+  'assinatura-contrato': {
+    ownerRole: 'GESTOR', tone: 'pending', badgeLabel: 'Aguardando assinatura',
+    title: 'Acompanhar a assinatura do contrato',
+    description: 'O contrato já foi enviado. Cobrar o candidato até que ele assine e conferir a assinatura recebida.',
+    alsoInvolved: 'Secretaria ajuda com o envio do link e tira dúvidas do candidato.',
+    requirement: 'Só avança quando o contrato estiver assinado.',
+  },
+  'contrato-assinado': {
+    ownerRole: 'GESTOR', tone: 'pending', badgeLabel: 'Ação necessária',
+    title: 'Contrato assinado — seguir para o termo de confidencialidade',
+    description: 'Contrato assinado pelo candidato. Conferir a assinatura e seguir para a etapa do termo de confidencialidade.',
+    alsoInvolved: 'Secretaria envia/cobra o termo de confidencialidade e libera o AVA depois da assinatura.',
+    requirement: 'Só avança quando o termo de confidencialidade estiver assinado.',
+  },
+  'contrato-nao-assinado': {
+    ownerRole: 'GESTOR', tone: 'attention', badgeLabel: 'Pendência sinalizada',
+    title: 'Cobrar a assinatura do contrato',
+    description: 'O contrato ainda não foi assinado. Reenviar o link, tirar dúvidas do candidato e cobrar a assinatura.',
+    alsoInvolved: 'Secretaria apoia no envio do link e no follow-up com o candidato.',
+    requirement: 'Só avança quando o contrato estiver assinado.',
+    advanceCtaLabel: 'Marcar contrato como assinado',
+  },
+  'termo-nao-assinado': {
+    ownerRole: 'SECRETARIA', tone: 'attention', badgeLabel: 'Pendência sinalizada',
+    title: 'Cobrar a assinatura do termo de confidencialidade',
+    description: 'O termo de confidencialidade ainda não foi assinado. Verificar no WhatSign quem falta assinar, reenviar o link e cobrar o candidato.',
+    alsoInvolved: 'Gestor orienta o candidato sobre a importância do termo de confidencialidade.',
+    requirement: 'O acesso ao AVA só é liberado depois que o termo estiver assinado.',
+    advanceCtaLabel: 'Marcar termo como assinado',
+  },
+  'termo-assinado': {
+    ownerRole: 'SECRETARIA', tone: 'pending', badgeLabel: 'Ação necessária',
+    title: 'Confirmar a assinatura e liberar o acesso ao AVA',
+    description: 'Termo de confidencialidade assinado. Conferir a assinatura no WhatSign e liberar o acesso do candidato ao AVA.',
+    requirement: 'Só avança quando o acesso ao AVA tiver sido liberado/enviado ao candidato.',
+    advanceCtaLabel: 'Liberar acesso ao AVA',
+  },
+  'acesso-ava': {
+    ownerRole: 'SECRETARIA', tone: 'pending', badgeLabel: 'Ação necessária',
+    title: 'Liberar e enviar o acesso ao AVA ao candidato',
+    description: 'Enviar o acesso ao AVA (login/link) ao candidato e confirmar que ele conseguiu acessar e iniciar os cursos.',
+    requirement: 'Só então o candidato pode ir para "Candidato em Prévia".',
+    advanceCtaLabel: 'Mover para Candidato em Prévia',
+  },
+  'candidato-em-previa': {
+    ownerRole: 'SECRETARIA', tone: 'pending', badgeLabel: 'Acompanhando prévia',
+    title: 'Acompanhar a prévia até a autorização',
+    description: 'Candidato em prévia, já com termo assinado e acesso ao AVA liberado. Acompanhar a análise final até a autorização.',
+    requirement: 'Só avança quando o candidato for autorizado.',
+  },
+  autorizado: {
+    ownerRole: 'GESTOR', tone: 'done', badgeLabel: 'Processo concluído',
+    title: 'Candidato autorizado e ativo na equipe',
+    description: 'Processo de contratação concluído. O candidato está autorizado e ativo na equipe comercial.',
+    alsoInvolved: 'Secretaria mantém o cadastro atualizado.',
+  },
+};
+
+export const getCandidateStageAction = (
+  stageKey: HiringPipelineStageKey,
+  ownerRoleOverride?: 'GESTOR' | 'SECRETARIA',
+): CandidateStageAction => {
+  const base = STAGE_ACTIONS[stageKey] || STAGE_ACTIONS.candidatos;
+  const ownerRole = ownerRoleOverride || base.ownerRole;
+  return {
+    ...base,
+    stageKey,
+    ownerRole,
+  };
+};
+
+/** Etapas de pendência/encerramento: não são o avanço principal do processo. */
+export const NEGATIVE_HIRING_STAGE_KEYS: HiringPipelineStageKey[] = [
+  'faltou-entrevista',
+  'reprovado-gestor',
+  'documentacao-nao-enviada',
+  'previa-retificada',
+  'termo-nao-assinado',
+  'onboarding-nao-finalizado',
+  'integracao-nao-compareceu',
+  'contrato-nao-assinado',
+];
+
+const PRIMARY_ADVANCE_STAGE_BY_KEY: Partial<Record<HiringPipelineStageKey, HiringPipelineStageKey>> = {
+  'faltou-entrevista': 'entrevista-agendada',
+  'compareceu-entrevista': 'aprovado-gestor',
+  'documentacao-nao-enviada': 'documentacao-enviada',
+  'previa-retificada': 'previa-cadastrada',
+  'termo-nao-assinado': 'termo-assinado',
+  'termo-assinado': 'acesso-ava',
+  'acesso-ava': 'candidato-em-previa',
+  'onboarding-nao-finalizado': 'onboarding-finalizado',
+  'integracao-nao-compareceu': 'integracao-agendada',
+  'contrato-nao-assinado': 'contrato-assinado',
+};
+
+/**
+ * Etapa principal de avanço a partir da etapa atual (botão principal do
+ * cartão de status). Usa o mapa explícito para os ramos (ex.: faltou →
+ * reagendar; termo não assinado → termo assinado) e, para o fluxo linear,
+ * pula as etapas-irmãs de pendência logo à frente.
+ */
+export const getPrimaryAdvanceStageKey = (
+  stageKey: HiringPipelineStageKey,
+  columns: HiringPipelineColumn[],
+): HiringPipelineStageKey | undefined => {
+  if (stageKey === 'autorizado' || stageKey === 'reprovado-gestor') return undefined;
+  const explicit = PRIMARY_ADVANCE_STAGE_BY_KEY[stageKey];
+  if (explicit && columns.some((column) => column.stageKey === explicit)) return explicit;
+  const currentIndex = columns.findIndex((column) => column.stageKey === stageKey);
+  if (currentIndex < 0) return explicit;
+  for (let i = currentIndex + 1; i < columns.length; i += 1) {
+    if (!NEGATIVE_HIRING_STAGE_KEYS.includes(columns[i].stageKey)) return columns[i].stageKey;
+  }
+  return undefined;
 };
