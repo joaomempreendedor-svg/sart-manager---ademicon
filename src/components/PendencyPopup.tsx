@@ -11,6 +11,7 @@ import {
   getCandidateStageKey,
   getHiringPendencyAction,
   getHiringStageBlockedReason,
+  isCustomPendencyVisibleForRole,
   isPendencyPontual,
 } from '@/lib/hiringPipeline';
 import { Candidate, HiringPipelineStageKey, Notification } from '@/types';
@@ -68,16 +69,27 @@ export const PendencyPopup: React.FC = () => {
       return candidate ? isPendencyPontual(candidate) : false;
     });
 
+  // Pendências pontuais manuais registradas pelo gestor (texto livre),
+  // visíveis para o papel escolhido no registro (gestor, secretaria ou ambos).
+  const customPendencies = candidates.filter(
+    (candidate) => !candidate.reprovadoDate && isCustomPendencyVisibleForRole(candidate, role),
+  );
+
+  const totalCount = pendencies.length + customPendencies.length;
+  const allItemIds = [
+    ...pendencies.map((notification) => notification.id),
+    ...customPendencies.map((candidate) => `custom-${candidate.id}`),
+  ];
+
   // Se chegar pendência nova enquanto minimizado, o card reabre sozinho.
   useEffect(() => {
-    const currentIds = pendencies.map((notification) => notification.id);
-    const hasNewPendency = currentIds.some((id) => !knownPendencyIdsRef.current.includes(id));
+    const hasNewPendency = allItemIds.some((id) => !knownPendencyIdsRef.current.includes(id));
     if (hasNewPendency) setIsMinimized(false);
-    knownPendencyIdsRef.current = currentIds;
+    knownPendencyIdsRef.current = allItemIds;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pendencies.length, pendencies.map((notification) => notification.id).join(',')]);
+  }, [allItemIds.join(',')]);
 
-  if (!isManagerOrSecretary || isOnHiringPipeline || pendencies.length === 0) return null;
+  if (!isManagerOrSecretary || isOnHiringPipeline || totalCount === 0) return null;
 
   // Minimizado: selo flutuante com a contagem, clicável para reabrir o card.
   if (isMinimized) {
@@ -88,7 +100,7 @@ export const PendencyPopup: React.FC = () => {
         title="Mostrar pendências"
       >
         <AlertTriangle className="h-4 w-4" />
-        {pendencies.length} {pendencies.length === 1 ? 'pendência' : 'pendências'}
+        {totalCount} {totalCount === 1 ? 'pendência' : 'pendências'}
         <ChevronUp className="h-4 w-4" />
       </button>
     );
@@ -152,6 +164,28 @@ export const PendencyPopup: React.FC = () => {
     }
   };
 
+  // "Já fiz" de pendência manual: conclui só a pendência registrada, sem mexer na etapa.
+  const handleCompleteCustom = async (candidate: Candidate) => {
+    const movingKey = `custom-${candidate.id}`;
+    const now = new Date().toISOString();
+    setMovingId(movingKey);
+    try {
+      await updateCandidate(candidate.id, {
+        customPendencyText: undefined,
+        customPendencyStageKey: undefined,
+        customPendencyAudience: undefined,
+        customPendencyBy: undefined,
+        customPendencyAt: undefined,
+        lastUpdatedAt: now,
+      });
+      toast.success(`Pendência de "${candidate.name}" concluída.`);
+    } catch {
+      toast.error('Erro ao concluir a pendência. Tente pelo pipeline.');
+    } finally {
+      setMovingId(null);
+    }
+  };
+
   return (
     <div className="fixed inset-0 z-[70] flex items-end justify-center bg-black/60 p-3 sm:items-center sm:p-4" role="alertdialog" aria-label="Pendências aguardando sua ação">
       <div className="flex max-h-[88vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl bg-white shadow-2xl dark:bg-slate-800">
@@ -161,7 +195,7 @@ export const PendencyPopup: React.FC = () => {
           </span>
           <div className="min-w-0">
             <h3 className="text-base font-black text-gray-900 dark:text-white">
-              {pendencies.length} {pendencies.length === 1 ? 'pendência pontual para você' : 'pendências pontuais para você'}
+              {totalCount} {totalCount === 1 ? 'pendência pontual para você' : 'pendências pontuais para você'}
             </h3>
             <p className="flex items-center gap-1.5 text-xs font-semibold text-gray-600 dark:text-gray-300">
               {role === 'SECRETARIA'
@@ -276,6 +310,53 @@ export const PendencyPopup: React.FC = () => {
                       <ArrowRight className="h-4 w-4" />
                     </button>
                   )}
+                </div>
+              </div>
+            );
+          })}
+
+          {customPendencies.map((candidate) => {
+            const movingKey = `custom-${candidate.id}`;
+            const candidateColumn = hiringPipelineColumns.find(
+              (column) => column.stageKey === getCandidateStageKey(candidate),
+            );
+            return (
+              <div
+                key={movingKey}
+                className="rounded-xl border border-amber-300 bg-amber-50 p-3.5 dark:border-amber-700/60 dark:bg-amber-900/20"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <p className="font-bold leading-tight text-gray-900 dark:text-white">{candidate.name}</p>
+                  <span className="flex-shrink-0 rounded-full bg-amber-500 px-2 py-0.5 text-[10px] font-bold uppercase text-white">
+                    Registrada pelo gestor
+                  </span>
+                </div>
+                <p className="mt-1 text-sm leading-snug text-gray-700 dark:text-gray-200">{candidate.customPendencyText}</p>
+                <p className="mt-1 text-xs font-semibold text-gray-400 dark:text-gray-500">
+                  {candidateColumn?.title || ''}
+                  {candidate.customPendencyBy ? ` • registrada por ${candidate.customPendencyBy}` : ''}
+                  {candidate.customPendencyAt ? ` em ${formatDateBR(candidate.customPendencyAt)}` : ''}
+                </p>
+                <div className="mt-3 flex gap-2">
+                  <button
+                    onClick={() => handleCompleteCustom(candidate)}
+                    disabled={movingId === movingKey}
+                    title="Concluir esta pendência (não muda a etapa do candidato)"
+                    className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-green-600 px-3 py-2 text-sm font-bold text-white transition hover:bg-green-700 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {movingId === movingKey
+                      ? <Loader2 className="h-4 w-4 animate-spin" />
+                      : <CheckCircle2 className="h-4 w-4" />}
+                    Já fiz
+                  </button>
+                  <button
+                    onClick={() => navigate(`${role === 'SECRETARIA' ? '/secretaria' : '/gestor'}/hiring-pipeline?processo=${encodeURIComponent(candidate.id)}`)}
+                    className="inline-flex items-center justify-center gap-1 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-bold text-gray-700 transition hover:bg-gray-50 dark:border-slate-600 dark:bg-slate-700 dark:text-gray-200 dark:hover:bg-slate-600"
+                    title="Abrir o processo do candidato no pipeline"
+                  >
+                    Ver
+                    <ArrowRight className="h-4 w-4" />
+                  </button>
                 </div>
               </div>
             );

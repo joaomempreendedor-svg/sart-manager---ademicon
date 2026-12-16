@@ -255,6 +255,12 @@ export const buildCandidateStageUpdates = (
     pendencyPontualStageKey: undefined,
     pendencyPontualAt: undefined,
     pendencyPontualBy: undefined,
+    // E para a pendência pontual manual registrada na etapa anterior.
+    customPendencyText: undefined,
+    customPendencyStageKey: undefined,
+    customPendencyAudience: undefined,
+    customPendencyBy: undefined,
+    customPendencyAt: undefined,
   };
 
   switch (stageKey) {
@@ -717,6 +723,20 @@ export const HIRING_PENDENCY_DISMISS_STAGE_KEYS: HiringPipelineStageKey[] = [
 export const isPendencyPontual = (candidate: Candidate): boolean => {
   return !!candidate.pendencyPontualStageKey
     && candidate.pendencyPontualStageKey === getCandidateStageKey(candidate);
+};
+
+/**
+ * Pendência pontual manual (registrada pelo gestor) visível para o papel do
+ * usuário logado? Vale só enquanto o candidato estiver na etapa do registro.
+ */
+export const isCustomPendencyVisibleForRole = (candidate: Candidate, role: string | undefined): boolean => {
+  if (!candidate.customPendencyText?.trim() || !candidate.customPendencyStageKey) return false;
+  if (candidate.customPendencyStageKey !== getCandidateStageKey(candidate)) return false;
+  const normalizedRole = (role || '').toUpperCase();
+  if (normalizedRole !== 'GESTOR' && normalizedRole !== 'ADMIN' && normalizedRole !== 'SECRETARIA') return false;
+  const audience = candidate.customPendencyAudience || 'AMBOS';
+  if (audience === 'AMBOS') return true;
+  return normalizedRole === 'SECRETARIA' ? audience === 'SECRETARIA' : audience === 'GESTOR';
 };
 
 export const getHiringPendencyAction = (

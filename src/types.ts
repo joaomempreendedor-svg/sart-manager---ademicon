@@ -166,6 +166,13 @@ export interface Candidate {
   pendencyPontualStageKey?: HiringPipelineStageKey;
   pendencyPontualAt?: string;
   pendencyPontualBy?: string;
+  /** Pendência pontual registrada manualmente pelo gestor (texto livre) para o popup fixo. */
+  customPendencyText?: string;
+  customPendencyStageKey?: HiringPipelineStageKey;
+  /** Para quem a pendência manual aparece no popup: Gestor, Secretaria ou ambos. */
+  customPendencyAudience?: 'GESTOR' | 'SECRETARIA' | 'AMBOS';
+  customPendencyBy?: string;
+  customPendencyAt?: string;
   acompanhamento90DiasDate?: string;
   authorizedDate?: string;
   reprovadoDate?: string;
