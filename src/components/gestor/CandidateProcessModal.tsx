@@ -106,6 +106,8 @@ export const CandidateProcessModal: React.FC<CandidateProcessModalProps> = ({
   const [showDetails, setShowDetails] = useState(false);
   const [isMoving, setIsMoving] = useState(false);
   const [messageDraft, setMessageDraft] = useState('');
+  const [customPendencyText, setCustomPendencyText] = useState('');
+  const [customPendencyAudience, setCustomPendencyAudience] = useState<'GESTOR' | 'SECRETARIA' | 'AMBOS'>('AMBOS');
 
   // Rascunho da mensagem sugerida da etapa atual (editável inline).
   useEffect(() => {
@@ -175,6 +177,43 @@ export const CandidateProcessModal: React.FC<CandidateProcessModalProps> = ({
   const shortId = String(candidate.db_id || candidate.id || '').slice(0, 8).toUpperCase();
   const suggestedMessage = currentColumn?.suggestedMessage?.trim() || '';
   const pontual = isPendencyPontual(candidate);
+
+  const handleRegisterCustomPendency = async () => {
+    const text = customPendencyText.trim();
+    if (!text) return;
+    const now = new Date().toISOString();
+    try {
+      await updateCandidate(candidate.id, {
+        customPendencyText: text,
+        customPendencyStageKey: currentStageKey,
+        customPendencyAudience,
+        customPendencyBy: user?.name || 'Gestor',
+        customPendencyAt: now,
+        lastUpdatedAt: now,
+      });
+      setCustomPendencyText('');
+      toast.success('Pendência pontual registrada — aparecerá no popup de quem você escolheu.');
+    } catch {
+      toast.error('Erro ao registrar a pendência.');
+    }
+  };
+
+  const handleRemoveCustomPendency = async () => {
+    const now = new Date().toISOString();
+    try {
+      await updateCandidate(candidate.id, {
+        customPendencyText: undefined,
+        customPendencyStageKey: undefined,
+        customPendencyAudience: undefined,
+        customPendencyBy: undefined,
+        customPendencyAt: undefined,
+        lastUpdatedAt: now,
+      });
+      toast.success('Pendência pontual removida.');
+    } catch {
+      toast.error('Erro ao remover a pendência.');
+    }
+  };
 
   const handleTogglePontual = async () => {
     const now = new Date().toISOString();
@@ -455,6 +494,62 @@ export const CandidateProcessModal: React.FC<CandidateProcessModalProps> = ({
                         </button>
                       )}
                     </div>
+
+                    {canMarkPontual && !hasWithdrawn && (
+                      <div className="mt-4 rounded-lg border border-dashed border-amber-300 bg-white/70 p-3 dark:border-amber-700/60 dark:bg-slate-900/60">
+                        <p className="mb-1 text-[11px] font-bold uppercase tracking-wide text-amber-700 dark:text-amber-300">
+                          Registrar pendência pontual manual
+                        </p>
+                        {candidate.customPendencyText && candidate.customPendencyStageKey === currentStageKey ? (
+                          <div>
+                            <p className="text-sm text-gray-700 dark:text-gray-200">{candidate.customPendencyText}</p>
+                            <p className="mb-2 mt-0.5 text-xs text-gray-400">
+                              Para: {candidate.customPendencyAudience === 'AMBOS' ? 'Gestor e Secretaria' : candidate.customPendencyAudience === 'SECRETARIA' ? 'Secretaria' : 'Gestor'}
+                              {candidate.customPendencyBy ? ` • por ${candidate.customPendencyBy}` : ''}
+                            </p>
+                            <button
+                              onClick={handleRemoveCustomPendency}
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-white px-3 py-1.5 text-xs font-bold text-red-600 transition hover:bg-red-50 dark:border-red-900/50 dark:bg-slate-800 dark:text-red-300 dark:hover:bg-slate-700"
+                            >
+                              Remover pendência registrada
+                            </button>
+                          </div>
+                        ) : (
+                          <div>
+                            <textarea
+                              value={customPendencyText}
+                              onChange={(event) => setCustomPendencyText(event.target.value)}
+                              rows={2}
+                              placeholder="Ex.: Ligar para o candidato hoje e confirmar os documentos..."
+                              className="w-full resize-y rounded-lg border border-gray-200 bg-white p-2.5 text-sm text-gray-700 focus:border-amber-500 focus:outline-none focus:ring-1 focus:ring-amber-500 dark:border-slate-600 dark:bg-slate-800 dark:text-gray-200"
+                            />
+                            <div className="mt-2 flex flex-wrap items-center gap-2">
+                              <label className="text-xs font-semibold text-gray-500 dark:text-gray-400" htmlFor="custom-pendency-audience">
+                                Aparece no popup de:
+                              </label>
+                              <select
+                                id="custom-pendency-audience"
+                                value={customPendencyAudience}
+                                onChange={(event) => setCustomPendencyAudience(event.target.value as 'GESTOR' | 'SECRETARIA' | 'AMBOS')}
+                                className="rounded-lg border border-gray-300 bg-white px-2 py-1.5 text-xs font-bold text-gray-700 dark:border-slate-600 dark:bg-slate-800 dark:text-gray-200"
+                              >
+                                <option value="AMBOS">Gestor e Secretaria</option>
+                                <option value="GESTOR">Só Gestor</option>
+                                <option value="SECRETARIA">Só Secretaria</option>
+                              </select>
+                              <button
+                                onClick={handleRegisterCustomPendency}
+                                disabled={!customPendencyText.trim()}
+                                className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-amber-600 disabled:cursor-not-allowed disabled:opacity-50"
+                              >
+                                <Flag className="h-3.5 w-3.5" />
+                                Registrar pendência
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
 
                     {showDetails && (
                       <div className="mt-4 space-y-3 rounded-lg bg-white/70 p-3 text-sm text-gray-600 dark:bg-slate-900/60 dark:text-gray-300">
