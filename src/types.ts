@@ -268,6 +268,8 @@ export interface Commission {
   indicadorCoefficient?: number;
   /** Coeficientes por faixa de parcela aplicados a esta venda (snapshot do vínculo). */
   indicadorRates?: IndicadorRates;
+  /** Percentuais do gestor por faixa definidos nesta venda (condição gestor×indicador). */
+  indicadorGestorRates?: IndicadorRates;
   /** Condição/plano de venda exportado pela planilha (ex.: PLANO BLACKFRIDAY2026). */
   planCondition?: string;
   /** Campos opcionais que ficaram em branco na importação e podem ser preenchidos depois. */
@@ -817,6 +819,8 @@ export interface Indicacao {
   coeficienteAplicado?: number;
   /** Coeficientes por faixa aplicados na venda vinculada (snapshot do vínculo). */
   indicadorRates?: IndicadorRates;
+  /** Percentuais do gestor por faixa definidos nesta venda. */
+  indicadorGestorRates?: IndicadorRates;
   created_at: string;
   updated_at?: string;
 }
@@ -1021,6 +1025,8 @@ export interface AppContextType {
   updateTeamMemberFeedback: (teamMemberId: string, feedback: Feedback) => Promise<Feedback>;
   deleteTeamMemberFeedback: (teamMemberId: string, feedbackId: string) => Promise<void>;
   addTeamMember: (member: Omit<TeamMember, 'id'> & { email: string }) => Promise<{ success: boolean; member: TeamMember; tempPassword: string; wasExistingUser: boolean; message?: string }>;
+  indicadorDefaultCommission?: { indicadorRates?: IndicadorRates; gestorRates?: IndicadorRates };
+  updateIndicadorDefaultCommission: (config: { indicadorRates?: IndicadorRates; gestorRates?: IndicadorRates }) => void;
   createIndicador: (input: {
     name: string;
     phone: string;

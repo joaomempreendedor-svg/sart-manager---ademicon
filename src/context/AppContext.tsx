@@ -12,7 +12,7 @@ import { getOverallStatus } from '@/utils/commissionUtils';
 import { canonicalizePointOfSale } from '@/lib/pointOfSale';
 import { standardizeCommissionTaxRate } from '@/lib/commissionTax';
 import { getAllFromTable } from '@/lib/supabase';
-import { buildTeamMemberData, canonicalizeDate, normalizeRoles, normalizeTeamMemberRecord } from '@/lib/teamMember';
+import { buildTeamMemberData, canonicalizeDate, normalizeRoles, normalizeTeamMemberRecord, sanitizeIndicadorRates } from '@/lib/teamMember';
 import { DEFAULT_HIRING_PIPELINE_COLUMNS, buildHiringPendingNotifications, getCandidateStageKey, normalizeHiringPipelineColumns } from '@/lib/hiringPipeline';
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
@@ -90,6 +90,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const [interviewers, setInterviewers] = useState<string[]>(DEFAULT_APP_CONFIG_DATA.interviewers);
   const [pvs, setPvs] = useState<string[]>(DEFAULT_APP_CONFIG_DATA.pvs);
   const [hiringPipelineColumns, setHiringPipelineColumns] = useState<HiringPipelineColumn[]>(DEFAULT_HIRING_PIPELINE_COLUMNS);
+  const [indicadorDefaultCommission, setIndicadorDefaultCommission] = useState<{ indicadorRates?: IndicadorRates; gestorRates?: IndicadorRates } | undefined>(undefined);
   
   const [crmPipelines, setCrmPipelines] = useState<CrmPipeline[]>([]);
   const [crmStages, setCrmStages] = useState<CrmStage[]>([]);
@@ -186,9 +187,18 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
   const updateConfig = useCallback((updates: any) => {
     if (!user) return;
-    const currentConfig = { checklistStructure, consultantGoalsStructure, interviewStructure, templates, hiringOrigins, salesOrigins, interviewers, pvs, hiringPipelineColumns, coldCallGoals, coldCallConsultantGoals, coldCallTutorial, walletClients, teamStructures, blackFridayCondition, metricGoalModels, consultantGoalTiers };
+    const currentConfig = { checklistStructure, consultantGoalsStructure, interviewStructure, templates, hiringOrigins, salesOrigins, interviewers, pvs, hiringPipelineColumns, coldCallGoals, coldCallConsultantGoals, coldCallTutorial, walletClients, teamStructures, blackFridayCondition, metricGoalModels, consultantGoalTiers, indicadorDefaultCommission };
     debouncedUpdateConfig({ ...currentConfig, ...updates });
-  }, [user, checklistStructure, consultantGoalsStructure, interviewStructure, templates, hiringOrigins, salesOrigins, interviewers, pvs, hiringPipelineColumns, coldCallGoals, coldCallConsultantGoals, coldCallTutorial, walletClients, teamStructures, blackFridayCondition, metricGoalModels, consultantGoalTiers, debouncedUpdateConfig]);
+  }, [user, checklistStructure, consultantGoalsStructure, interviewStructure, templates, hiringOrigins, salesOrigins, interviewers, pvs, hiringPipelineColumns, coldCallGoals, coldCallConsultantGoals, coldCallTutorial, walletClients, teamStructures, blackFridayCondition, metricGoalModels, consultantGoalTiers, indicadorDefaultCommission, debouncedUpdateConfig]);
+
+  const updateIndicadorDefaultCommission = useCallback((config: { indicadorRates?: IndicadorRates; gestorRates?: IndicadorRates }) => {
+    const sanitized = {
+      indicadorRates: sanitizeIndicadorRates(config.indicadorRates),
+      gestorRates: sanitizeIndicadorRates(config.gestorRates),
+    };
+    setIndicadorDefaultCommission(sanitized);
+    updateConfig({ indicadorDefaultCommission: sanitized });
+  }, [updateConfig]);
 
   const updateBlackFridayCondition = useCallback((condition: BlackFridayCondition | null) => {
     setBlackFridayCondition(condition);
@@ -354,6 +364,12 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       });
       setConsultantGoalTiers(appConfigData.consultantGoalTiers || {});
       setHiringPipelineColumns(normalizeHiringPipelineColumns(appConfigData.hiringPipelineColumns));
+      if (appConfigData.indicadorDefaultCommission) {
+        setIndicadorDefaultCommission({
+          indicadorRates: sanitizeIndicadorRates(appConfigData.indicadorDefaultCommission.indicadorRates),
+          gestorRates: sanitizeIndicadorRates(appConfigData.indicadorDefaultCommission.gestorRates),
+        });
+      }
       setColdCallGoals(appConfigData.coldCallGoals || DEFAULT_COLD_CALL_GOALS);
       setColdCallConsultantGoals(appConfigData.coldCallConsultantGoals || {});
       setColdCallTutorial(appConfigData.coldCallTutorial || '');
@@ -1950,6 +1966,7 @@ const updateProcess = useCallback(async (id: string, updates: Partial<Process>, 
     updateFormCadastro, deleteFormCadastro, getFormFilesForSubmission: (submissionId: string) => formFiles.filter(f => f.submission_id === submissionId),
     addFeedback, updateFeedback, deleteFeedback, addTeamMemberFeedback, updateTeamMemberFeedback, deleteTeamMemberFeedback,
     addTeamMember, createIndicador, updateTeamMember, deleteTeamMember,
+    indicadorDefaultCommission, updateIndicadorDefaultCommission,
     addTeamProductionGoal, updateTeamProductionGoal, deleteTeamProductionGoal,
     hasPendingSecretariaTasks,
     addColdCallLead, updateColdCallLead, deleteColdCallLead, addColdCallLog, getColdCallMetrics, addColdCallLeadsWithAssignments, addColdCallLogForConsultant,
@@ -1986,6 +2003,7 @@ const updateProcess = useCallback(async (id: string, updates: Partial<Process>, 
     updateFormCadastro, deleteFormCadastro,
     addFeedback, updateFeedback, deleteFeedback, addTeamMemberFeedback, updateTeamMemberFeedback, deleteTeamMemberFeedback,
     addTeamMember, createIndicador, updateTeamMember, deleteTeamMember,
+    indicadorDefaultCommission, updateIndicadorDefaultCommission,
     addTeamProductionGoal, updateTeamProductionGoal, deleteTeamProductionGoal,
     addCutoffPeriod, updateCutoffPeriod, deleteCutoffPeriod,
     hasPendingSecretariaTasks,
