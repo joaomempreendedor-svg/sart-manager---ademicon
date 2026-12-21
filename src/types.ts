@@ -266,6 +266,8 @@ export interface Commission {
   indicadorAuthId?: string;
   /** Coeficiente aplicado a esta venda (% do crédito vendido, líquido de 20%). */
   indicadorCoefficient?: number;
+  /** Coeficientes por faixa de parcela aplicados a esta venda (snapshot do vínculo). */
+  indicadorRates?: IndicadorRates;
   /** Condição/plano de venda exportado pela planilha (ex.: PLANO BLACKFRIDAY2026). */
   planCondition?: string;
   /** Campos opcionais que ficaram em branco na importação e podem ser preenchidos depois. */
@@ -341,6 +343,8 @@ export interface TeamMember {
   indicadorResponsavelId?: string;
   /** (Indicador) coeficiente padrão de comissão (% do crédito vendido, líquido de 20%). */
   commissionCoefficient?: number;
+  /** (Indicador) coeficientes por faixa de parcela (% do crédito por parcela, igual ao cadastro de venda). */
+  indicadorRates?: IndicadorRates;
   feedbacks?: Feedback[];
   hasLogin?: boolean;
   isLegacy?: boolean;
@@ -787,6 +791,13 @@ export interface Contrato {
   created_at: string;
 }
 
+/** Coeficientes do indicador por faixa de parcela (% do crédito por parcela, como no cadastro de venda). */
+export interface IndicadorRates {
+  p1_10: number;
+  p11_13: number;
+  p14_mais: number;
+}
+
 /** Indicação do Programa de Indicadores (tabela `indicacoes`, payload em `data`). */
 export interface Indicacao {
   id: string;
@@ -804,6 +815,8 @@ export interface Indicacao {
   commissionId?: string;
   /** Coeficiente aplicado na venda vinculada (% do crédito, líquido de 20%). */
   coeficienteAplicado?: number;
+  /** Coeficientes por faixa aplicados na venda vinculada (snapshot do vínculo). */
+  indicadorRates?: IndicadorRates;
   created_at: string;
   updated_at?: string;
 }
@@ -1016,7 +1029,8 @@ export interface AppContextType {
     email: string;
     responsavelGestorId?: string;
     commissionCoefficient?: number;
-  }) => Promise<{ member: TeamMember; tempPassword: string; authUserId: string }>;
+    indicadorRates?: IndicadorRates;
+  }) => Promise<{ member: TeamMember; tempPassword: string; authUserId: string; passwordMode: 'cpf3' | 'cpf6' }>;
   updateTeamMember: (id: string, updates: Partial<TeamMember>) => Promise<{ success: boolean; message?: string }>;
   deleteTeamMember: (id: string) => Promise<void>;
   addTeamProductionGoal: (goal: Omit<TeamProductionGoal, 'id' | 'user_id' | 'created_at' | 'updated_at'>) => Promise<TeamProductionGoal>;

@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode, useCallback, useRef, useMemo } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/context/AuthContext';
-import { Candidate, CommunicationTemplate, AppContextType, ChecklistStage, InterviewSection, Commission, BlackFridayCondition, MetricGoalModels, ConsultantGoalTiers, SupportMaterial, GoalStage, TeamMember, InstallmentStatus, InstallmentInfo, CutoffPeriod, OnboardingSession, OnboardingVideoTemplate, CrmPipeline, CrmStage, CrmField, CrmLead, DailyChecklist, DailyChecklistItem, DailyChecklistAssignment, DailyChecklistCompletion, WeeklyTarget, WeeklyTargetItem, WeeklyTargetAssignment, MetricLog, SupportMaterialV2, SupportMaterialAssignment, LeadTask, DailyChecklistItemResource, GestorTask, GestorTaskCompletion, FinancialEntry, FormCadastro, FormFile, Notification, TeamProductionGoal, ColdCallLead, ColdCallLog, ColdCallConsultant, ChecklistItem, Process, ProcessAttachment, Feedback, InterviewQuestion, HiringPipelineColumn, Contrato, DailyMetricConfig, ColdCallGoals, WalletClient, TeamStructure } from '@/types';
+import { Candidate, CommunicationTemplate, AppContextType, ChecklistStage, InterviewSection, Commission, BlackFridayCondition, MetricGoalModels, ConsultantGoalTiers, SupportMaterial, GoalStage, TeamMember, InstallmentStatus, InstallmentInfo, CutoffPeriod, OnboardingSession, OnboardingVideoTemplate, CrmPipeline, CrmStage, CrmField, CrmLead, DailyChecklist, DailyChecklistItem, DailyChecklistAssignment, DailyChecklistCompletion, WeeklyTarget, WeeklyTargetItem, WeeklyTargetAssignment, MetricLog, SupportMaterialV2, SupportMaterialAssignment, LeadTask, DailyChecklistItemResource, GestorTask, GestorTaskCompletion, FinancialEntry, FormCadastro, FormFile, Notification, TeamProductionGoal, ColdCallLead, ColdCallLog, ColdCallConsultant, ChecklistItem, Process, ProcessAttachment, Feedback, InterviewQuestion, HiringPipelineColumn, Contrato, DailyMetricConfig, ColdCallGoals, WalletClient, TeamStructure, IndicadorRates } from '@/types';
 import { CHECKLIST_STAGES as DEFAULT_STAGES } from '@/data/checklistData';
 import { CONSULTANT_GOALS as DEFAULT_GOALS } from '@/data/consultantGoals';
 import { useDebouncedCallback } from '@/hooks/useDebouncedCallback';
@@ -1309,6 +1309,8 @@ const updateProcess = useCallback(async (id: string, updates: Partial<Process>, 
 
   // Programa de Indicadores: cria o acesso do indicador (login por CPF,
   // senha inicial = 3 primeiros dígitos do CPF, troca obrigatória no 1º acesso).
+  // Se o Supabase recusar pela política de senha mínima, tenta automaticamente
+  // com 6 dígitos do CPF (3 primeiros + 3 últimos) e informa qual foi usada.
   const createIndicador = useCallback(async (input: {
     name: string;
     phone: string;
@@ -1317,17 +1319,46 @@ const updateProcess = useCallback(async (id: string, updates: Partial<Process>, 
     email: string;
     responsavelGestorId?: string;
     commissionCoefficient?: number;
+    indicadorRates?: IndicadorRates;
   }) => {
     const cpfDigits = String(input.cpf || '').replace(/\D/g, '');
     if (cpfDigits.length !== 11) throw new Error('Informe um CPF válido com 11 dígitos.');
-    const tempPassword = cpfDigits.slice(0, 3);
 
-    const { data: edgeData, error: edgeError } = await supabase.functions.invoke('create-or-link-consultant', {
-      body: { email: input.email, name: input.name, tempPassword, login: cpfDigits, role: 'INDICADOR' },
-    });
-    if (edgeError) throw edgeError;
-    if ((edgeData as any)?.error) throw new Error((edgeData as any).error);
-    const authUserId = (edgeData as any).authUserId as string;
+    const invokeCreateIndicador = async (tempPassword: string) => {
+      const { data, error } = await supabase.functions.invoke('create-or-link-consultant', {
+        body: { email: input.email, name: input.name, tempPassword, login: cpfDigits, role: 'INDICADOR' },
+      });
+      if (error) {
+        // FunctionsHttpError esconde o corpo: tenta ler a mensagem real da edge.
+        let realMessage = (error as any)?.message || 'Erro ao criar o acesso do indicador.';
+        try {
+          const ctx: any = (error as any)?.context;
+          if (ctx?.json) {
+            const payload = await ctx.json();
+            if (payload?.error) realMessage = String(payload.error);
+          }
+        } catch { /* mantém a mensagem genérica */ }
+        throw new Error(realMessage);
+      }
+      if ((data as any)?.error) throw new Error(String((data as any).error));
+      return data as any;
+    };
+
+    let tempPassword = cpfDigits.slice(0, 3);
+    let passwordMode: 'cpf3' | 'cpf6' = 'cpf3';
+    let edgeData: any;
+    try {
+      edgeData = await invokeCreateIndicador(tempPassword);
+    } catch (firstError: any) {
+      const message = String(firstError?.message || '');
+      const isPasswordPolicyError = /password/i.test(message) && (/character|length|at least|mínimo|minimo|fraca|weak/i.test(message) || /password should be/i.test(message));
+      if (!isPasswordPolicyError) throw firstError;
+      tempPassword = `${cpfDigits.slice(0, 3)}${cpfDigits.slice(-3)}`;
+      passwordMode = 'cpf6';
+      edgeData = await invokeCreateIndicador(tempPassword);
+    }
+
+    const authUserId = edgeData.authUserId as string;
     if (!authUserId) throw new Error('Não foi possível criar o acesso do indicador.');
 
     const memberData = buildTeamMemberData({
@@ -1343,6 +1374,7 @@ const updateProcess = useCallback(async (id: string, updates: Partial<Process>, 
       authUserId,
       indicadorResponsavelId: input.responsavelGestorId || '',
       commissionCoefficient: input.commissionCoefficient,
+      indicadorRates: input.indicadorRates,
     } as TeamMember);
 
     const { data: existingRow } = await supabase
@@ -1372,7 +1404,7 @@ const updateProcess = useCallback(async (id: string, updates: Partial<Process>, 
 
     const newMember = normalizeTeamMemberRecord({ id: rowId, cpf: cpfDigits, data: memberData });
     setTeamMembers(prev => [...prev.filter(item => item.id !== rowId), newMember]);
-    return { member: newMember, tempPassword, authUserId };
+    return { member: newMember, tempPassword, authUserId, passwordMode };
   }, []);
 
   const updateTeamMember = useCallback(async (id: string, updates: Partial<TeamMember>) => {

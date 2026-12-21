@@ -27,6 +27,7 @@ import {
   deriveIndicacaoStatus,
   fetchIndicacoes,
   findDuplicatePhone,
+  formatIndicadorRates,
   getIndicadorCommissionTotals,
   getIndicadorPrevia,
   getLeadForIndicacao,
@@ -79,7 +80,11 @@ export const IndicadorDashboard = () => {
     () => teamMembers.find((member) => member.authUserId === myUserId || member.id === myUserId),
     [teamMembers, myUserId],
   );
-  const defaultCoefficient = myMember?.commissionCoefficient ?? 0;
+  const defaultCoefficientInput = {
+    rates: myMember?.indicadorRates,
+    coefficient: myMember?.commissionCoefficient,
+  };
+  const hasDefaultCoefficient = formatIndicadorRates(defaultCoefficientInput) !== '—';
 
   const loadIndicacoes = async () => {
     setIsLoading(true);
@@ -120,8 +125,10 @@ export const IndicadorDashboard = () => {
       if (!indicacao.commissionId) return;
       const commission = commissionsById.get(String(indicacao.commissionId));
       if (!commission) return;
-      const coefficient = indicacao.coeficienteAplicado ?? commission.indicadorCoefficient ?? defaultCoefficient;
-      const result = getIndicadorCommissionTotals(commission, coefficient);
+      const result = getIndicadorCommissionTotals(commission, {
+        rates: indicacao.indicadorRates ?? commission.indicadorRates ?? myMember?.indicadorRates,
+        coefficient: indicacao.coeficienteAplicado ?? commission.indicadorCoefficient ?? myMember?.commissionCoefficient,
+      });
       recebidas += result.recebidas;
       aReceber += result.aReceber;
       volume += Number(commission.value) || 0;
@@ -129,11 +136,12 @@ export const IndicadorDashboard = () => {
     });
 
     return { recebidas, aReceber, volume, vendas };
-  }, [indicacoes, commissionsById, defaultCoefficient]);
+  }, [indicacoes, commissionsById, myMember]);
 
   const previa = useMemo(
-    () => getIndicadorPrevia(indicacoes, crmLeads, crmStages, defaultCoefficient),
-    [indicacoes, crmLeads, crmStages, defaultCoefficient],
+    () => getIndicadorPrevia(indicacoes, crmLeads, crmStages, defaultCoefficientInput),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [indicacoes, crmLeads, crmStages, myMember],
   );
 
   const handlePhoneBlur = () => {
@@ -265,7 +273,7 @@ export const IndicadorDashboard = () => {
             <Eye className="h-4 w-4" /> Prévia de comissões
           </p>
           <p className="mt-2 text-2xl font-black text-blue-900 dark:text-blue-200 sm:text-3xl">{formatCurrency(previa)}</p>
-          <p className="mt-1 text-xs text-blue-700 dark:text-blue-400">Estimado das oportunidades em andamento{defaultCoefficient ? ` (coeficiente de ${defaultCoefficient}%)` : ''}</p>
+          <p className="mt-1 text-xs text-blue-700 dark:text-blue-400">Estimado das oportunidades em andamento{hasDefaultCoefficient ? ` (coef. ${formatIndicadorRates(defaultCoefficientInput)})` : ''}</p>
         </div>
         <div className="rounded-2xl border border-green-200 bg-green-50 p-5 dark:border-green-800/50 dark:bg-green-900/20">
           <p className="flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-green-800 dark:text-green-300">

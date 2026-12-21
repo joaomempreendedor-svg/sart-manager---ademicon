@@ -115,9 +115,21 @@ export const normalizeTeamMemberRecord = (record: TeamMemberRecord): TeamMember 
     notifyBirthday: data.notifyBirthday !== false,
     indicadorResponsavelId: data.indicadorResponsavelId || '',
     commissionCoefficient: typeof data.commissionCoefficient === 'number' ? data.commissionCoefficient : undefined,
+    indicadorRates: sanitizeIndicadorRates(data.indicadorRates),
     user_id: record.user_id,
     feedbacks: Array.isArray(data.feedbacks) ? data.feedbacks : [],
   };
+};
+
+export const sanitizeIndicadorRates = (value: unknown) => {
+  if (!value || typeof value !== 'object') return undefined;
+  const raw = value as Record<string, unknown>;
+  const num = (v: unknown) => {
+    const parsed = Number(v);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+  };
+  const rates = { p1_10: num(raw.p1_10), p11_13: num(raw.p11_13), p14_mais: num(raw.p14_mais) };
+  return rates.p1_10 > 0 || rates.p11_13 > 0 || rates.p14_mais > 0 ? rates : undefined;
 };
 
 /** Dados persistidos em team_members.data, sem campos derivados do banco. */
@@ -139,6 +151,7 @@ export const buildTeamMemberData = (member: TeamMember) => {
     notifyBirthday: member.notifyBirthday !== false,
     indicadorResponsavelId: member.indicadorResponsavelId || '',
     commissionCoefficient: typeof member.commissionCoefficient === 'number' ? member.commissionCoefficient : undefined,
+    indicadorRates: sanitizeIndicadorRates(member.indicadorRates),
     authUserId: member.authUserId || null,
     feedbacks: Array.isArray(member.feedbacks) ? member.feedbacks : [],
   };

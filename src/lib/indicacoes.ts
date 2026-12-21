@@ -1,6 +1,6 @@
 import { supabase } from '@/integrations/supabase/client';
 import { COMMISSION_TAX_MULTIPLIER } from '@/lib/commissionTax';
-import { Commission, CrmLead, CrmStage, Indicacao, IndicacaoStatus, TeamMember } from '@/types';
+import { Commission, CrmLead, CrmStage, Indicacao, IndicacaoStatus, IndicadorRates, TeamMember } from '@/types';
 
 const GESTOR_USER_ID = '0c6d71b7-daeb-4dde-8eec-0e7a8ffef658';
 
@@ -109,46 +109,107 @@ export const resolveMemberName = (members: TeamMember[], authUserId?: string | n
 
 /**
  * Comissão do indicador numa venda vinculada, pela mesma lógica das parcelas
- * do relatório atual: coeficiente (% do crédito vendido) × crédito × 0,8
- * (líquido dos 20%), dividido igualmente entre as parcelas não canceladas.
- * Pagas contam como recebidas; pendentes/atraso como a receber.
+ * do relatório atual: coeficiente por faixa de parcela (% do crédito por
+ * parcela, igual ao cadastro de venda) × crédito × 0,8 (líquido dos 20%).
+ * Pagas contam como recebidas; pendentes/atraso como a receber; canceladas,
+ * fora. Aceita também o coeficiente único legado (mesma taxa em todas).
  */
 export interface IndicadorCommissionTotals {
   total: number;
   recebidas: number;
   aReceber: number;
+  /** Valor da parcela da faixa atual (1ª a 10ª), para exibição resumida. */
   perInstallment: number;
   paidCount: number;
   pendingCount: number;
   nextCompetenceMonth?: string;
 }
 
+export interface IndicadorCoefficientInput {
+  rates?: IndicadorRates;
+  /** Legado: percentual único aplicado a todas as parcelas. */
+  coefficient?: number;
+}
+
+export const resolveIndicadorRates = (
+  input?: IndicadorCoefficientInput | IndicadorRates | number,
+): IndicadorRates | undefined => {
+  if (input === undefined || input === null) return undefined;
+  if (typeof input === 'number') {
+    return input > 0 ? { p1_10: input, p11_13: input, p14_mais: input } : undefined;
+  }
+  if ('p1_10' in input || 'p11_13' in input || 'p14_mais' in input) {
+    const r = input as IndicadorRates;
+    const rates = {
+      p1_10: Number(r.p1_10) || 0,
+      p11_13: Number(r.p11_13) || 0,
+      p14_mais: Number(r.p14_mais) || 0,
+    };
+    return rates.p1_10 > 0 || rates.p11_13 > 0 || rates.p14_mais > 0 ? rates : undefined;
+  }
+  const wrapper = input as IndicadorCoefficientInput;
+  if (wrapper.rates) return resolveIndicadorRates(wrapper.rates);
+  if (wrapper.coefficient && wrapper.coefficient > 0) {
+    return { p1_10: wrapper.coefficient, p11_13: wrapper.coefficient, p14_mais: wrapper.coefficient };
+  }
+  return undefined;
+};
+
+export const formatIndicadorRates = (input?: IndicadorCoefficientInput | IndicadorRates | number): string => {
+  const rates = resolveIndicadorRates(input);
+  if (!rates) return '—';
+  const fmt = (value: number) => value.toLocaleString('pt-BR', { maximumFractionDigits: 4 });
+  return `${fmt(rates.p1_10)} / ${fmt(rates.p11_13)} / ${fmt(rates.p14_mais)}`;
+};
+
+export const getIndicadorRateForInstallment = (rates: IndicadorRates, installmentNumber: number): number => {
+  if (installmentNumber >= 14) return rates.p14_mais;
+  if (installmentNumber >= 11) return rates.p11_13;
+  return rates.p1_10;
+};
+
 export const getIndicadorCommissionTotals = (
   commission: Commission,
-  coefficientPercent: number,
+  coefficientInput?: IndicadorCoefficientInput | IndicadorRates | number,
 ): IndicadorCommissionTotals => {
   const credit = Number(commission.value) || 0;
-  const coefficient = Number(coefficientPercent) || 0;
-  const total = credit * (coefficient / 100) * COMMISSION_TAX_MULTIPLIER;
+  const rates = resolveIndicadorRates(coefficientInput);
 
-  const entries = Object.entries(commission.installmentDetails || {});
-  const eligible = entries.filter(([, info]) => info.status !== 'Cancelado');
-  const paid = eligible.filter(([, info]) => info.status === 'Pago');
-  const pending = eligible.filter(([, info]) => info.status !== 'Pago');
+  let total = 0;
+  let recebidas = 0;
+  let aReceber = 0;
+  let paidCount = 0;
+  let pendingCount = 0;
+  let perInstallment = 0;
+  const pendingCompetences: string[] = [];
 
-  const perInstallment = eligible.length > 0 ? total / eligible.length : 0;
-  const pendingCompetences = pending
-    .map(([, info]) => info.competenceMonth)
-    .filter(Boolean)
-    .sort() as string[];
+  if (rates) {
+    Object.entries(commission.installmentDetails || {}).forEach(([num, info]) => {
+      if (info.status === 'Cancelado') return;
+      const installmentNumber = parseInt(num, 10) || 0;
+      const value = credit * (getIndicadorRateForInstallment(rates, installmentNumber) / 100) * COMMISSION_TAX_MULTIPLIER;
+      total += value;
+      if (installmentNumber === 1) perInstallment = value;
+      if (info.status === 'Pago') {
+        recebidas += value;
+        paidCount += 1;
+      } else {
+        aReceber += value;
+        pendingCount += 1;
+        if (info.competenceMonth) pendingCompetences.push(info.competenceMonth);
+      }
+    });
+  }
+
+  pendingCompetences.sort();
 
   return {
     total,
-    recebidas: perInstallment * paid.length,
-    aReceber: perInstallment * pending.length,
+    recebidas,
+    aReceber,
     perInstallment,
-    paidCount: paid.length,
-    pendingCount: pending.length,
+    paidCount,
+    pendingCount,
     nextCompetenceMonth: pendingCompetences[0],
   };
 };
@@ -162,8 +223,13 @@ export const getIndicadorPrevia = (
   indicacoes: Indicacao[],
   leads: CrmLead[],
   stages: CrmStage[],
-  coefficientPercent: number,
+  coefficientInput?: IndicadorCoefficientInput | IndicadorRates | number,
 ): number => {
+  const rates = resolveIndicadorRates(coefficientInput);
+  if (!rates) return 0;
+  // Estimado sobre o padrão atual de 15 parcelas (10 + 3 + 2).
+  const rateSumPercentPoints = rates.p1_10 * 10 + rates.p11_13 * 3 + rates.p14_mais * 2;
+
   const stagesById = new Map(stages.map((stage) => [stage.id, stage]));
   let total = 0;
   indicacoes.forEach((indicacao) => {
@@ -175,7 +241,7 @@ export const getIndicadorPrevia = (
     const soldCredit = Number(lead.sold_credit_value) || 0;
     const proposalCredit = Number(lead.proposal_value) || 0;
     const credit = soldCredit > 0 ? soldCredit : proposalCredit;
-    total += credit * ((Number(coefficientPercent) || 0) / 100) * COMMISSION_TAX_MULTIPLIER;
+    total += credit * (rateSumPercentPoints / 100) * COMMISSION_TAX_MULTIPLIER;
   });
   return total;
 };
