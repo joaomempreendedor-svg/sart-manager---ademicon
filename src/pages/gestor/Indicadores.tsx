@@ -286,7 +286,9 @@ export const Indicadores = () => {
           password: result.tempPassword,
           hint: result.passwordMode === 'cpf6'
             ? 'O Supabase não aceita senha de só 3 dígitos: usamos 6 dígitos do CPF (3 primeiros + 3 últimos). Troca obrigatória no primeiro acesso.'
-            : 'Senha inicial = 3 primeiros dígitos do CPF. O indicador troca no primeiro acesso. Login pelo CPF completo.',
+            : result.passwordMode === 'gerada'
+              ? 'O Supabase recusou a senha derivada do CPF, então geramos uma senha temporária forte (acima). Troca obrigatória no primeiro acesso.'
+              : 'Senha inicial = 3 primeiros dígitos do CPF. O indicador troca no primeiro acesso. Login pelo CPF completo.',
         });
       }
       setIsIndicadorModalOpen(false);

@@ -1344,19 +1344,29 @@ const updateProcess = useCallback(async (id: string, updates: Partial<Process>, 
       return data as any;
     };
 
-    let tempPassword = cpfDigits.slice(0, 3);
-    let passwordMode: 'cpf3' | 'cpf6' = 'cpf3';
+    // Cascata: 3 dígitos (spec) -> 6 dígitos do CPF -> senha forte gerada.
+    // O modal de credenciais mostra exatamente qual senha foi usada.
+    const passwordAttempts: Array<{ password: string; mode: 'cpf3' | 'cpf6' | 'gerada' }> = [
+      { password: cpfDigits.slice(0, 3), mode: 'cpf3' },
+      { password: `${cpfDigits.slice(0, 3)}${cpfDigits.slice(-3)}`, mode: 'cpf6' },
+      { password: generateRandomPassword(12), mode: 'gerada' },
+    ];
+    let tempPassword = passwordAttempts[0].password;
+    let passwordMode: 'cpf3' | 'cpf6' | 'gerada' = 'cpf3';
     let edgeData: any;
-    try {
-      edgeData = await invokeCreateIndicador(tempPassword);
-    } catch (firstError: any) {
-      const message = String(firstError?.message || '');
-      const isPasswordPolicyError = /password/i.test(message) && (/character|length|at least|mínimo|minimo|fraca|weak/i.test(message) || /password should be/i.test(message));
-      if (!isPasswordPolicyError) throw firstError;
-      tempPassword = `${cpfDigits.slice(0, 3)}${cpfDigits.slice(-3)}`;
-      passwordMode = 'cpf6';
-      edgeData = await invokeCreateIndicador(tempPassword);
+    let lastError: any = null;
+    for (const attempt of passwordAttempts) {
+      try {
+        edgeData = await invokeCreateIndicador(attempt.password);
+        tempPassword = attempt.password;
+        passwordMode = attempt.mode;
+        lastError = null;
+        break;
+      } catch (error: any) {
+        lastError = error;
+      }
     }
+    if (!edgeData) throw lastError || new Error('Não foi possível criar o acesso do indicador.');
 
     const authUserId = edgeData.authUserId as string;
     if (!authUserId) throw new Error('Não foi possível criar o acesso do indicador.');
