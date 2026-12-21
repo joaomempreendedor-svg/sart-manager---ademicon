@@ -261,6 +261,11 @@ export interface Commission {
   angelName?: string;
   /** Ponto de venda real (empresa da coluna "Consultor" da planilha). */
   pointOfSale?: string;
+  /** Vínculo com o Programa de Indicadores (preenchido pelo gestor ao vincular a venda). */
+  indicacaoId?: string;
+  indicadorAuthId?: string;
+  /** Coeficiente aplicado a esta venda (% do crédito vendido, líquido de 20%). */
+  indicadorCoefficient?: number;
   /** Condição/plano de venda exportado pela planilha (ex.: PLANO BLACKFRIDAY2026). */
   planCondition?: string;
   /** Campos opcionais que ficaram em branco na importação e podem ser preenchidos depois. */
@@ -332,6 +337,10 @@ export interface TeamMember {
   parentId?: string;
   /** Define se o aniversário deste membro deve gerar aviso. */
   notifyBirthday?: boolean;
+  /** (Indicador) authUserId do gestor responsável pelo indicador. */
+  indicadorResponsavelId?: string;
+  /** (Indicador) coeficiente padrão de comissão (% do crédito vendido, líquido de 20%). */
+  commissionCoefficient?: number;
   feedbacks?: Feedback[];
   hasLogin?: boolean;
   isLegacy?: boolean;
@@ -347,7 +356,7 @@ export interface TeamStructure {
   memberIds: string[];
 }
 
-export type UserRole = 'GESTOR' | 'CONSULTOR' | 'ADMIN' | 'SECRETARIA';
+export type UserRole = 'GESTOR' | 'CONSULTOR' | 'ADMIN' | 'SECRETARIA' | 'INDICADOR';
 
 export interface User {
   id: string;
@@ -778,6 +787,38 @@ export interface Contrato {
   created_at: string;
 }
 
+/** Indicação do Programa de Indicadores (tabela `indicacoes`, payload em `data`). */
+export interface Indicacao {
+  id: string;
+  /** authUserId do indicador autor (imutável). */
+  indicadorId: string;
+  indicadorNome?: string;
+  nomeIndicado: string;
+  telefone: string;
+  /** "O que foi conversado?" — contexto livre da oportunidade. */
+  conversa?: string;
+  consentimento: boolean;
+  /** Lead criado automaticamente no CRM. */
+  crmLeadId?: string;
+  /** Comissão vinculada pelo gestor quando a indicação vira venda. */
+  commissionId?: string;
+  /** Coeficiente aplicado na venda vinculada (% do crédito, líquido de 20%). */
+  coeficienteAplicado?: number;
+  created_at: string;
+  updated_at?: string;
+}
+
+export type IndicacaoStatus =
+  | 'Indicação cadastrada'
+  | 'Aguardando atendimento'
+  | 'Contato realizado'
+  | 'Reunião agendada'
+  | 'Reunião realizada'
+  | 'Proposta enviada'
+  | 'Venda realizada'
+  | 'Sem interesse'
+  | 'Não localizado';
+
 export interface AppContextType {
   isDataLoading: boolean;
   candidates: Candidate[];
@@ -967,6 +1008,15 @@ export interface AppContextType {
   updateTeamMemberFeedback: (teamMemberId: string, feedback: Feedback) => Promise<Feedback>;
   deleteTeamMemberFeedback: (teamMemberId: string, feedbackId: string) => Promise<void>;
   addTeamMember: (member: Omit<TeamMember, 'id'> & { email: string }) => Promise<{ success: boolean; member: TeamMember; tempPassword: string; wasExistingUser: boolean; message?: string }>;
+  createIndicador: (input: {
+    name: string;
+    phone: string;
+    dateOfBirth: string;
+    cpf: string;
+    email: string;
+    responsavelGestorId?: string;
+    commissionCoefficient?: number;
+  }) => Promise<{ member: TeamMember; tempPassword: string; authUserId: string }>;
   updateTeamMember: (id: string, updates: Partial<TeamMember>) => Promise<{ success: boolean; message?: string }>;
   deleteTeamMember: (id: string) => Promise<void>;
   addTeamProductionGoal: (goal: Omit<TeamProductionGoal, 'id' | 'user_id' | 'created_at' | 'updated_at'>) => Promise<TeamProductionGoal>;

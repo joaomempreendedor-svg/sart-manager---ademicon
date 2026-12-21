@@ -1307,6 +1307,74 @@ const updateProcess = useCallback(async (id: string, updates: Partial<Process>, 
     return { success: true, member: newMember, tempPassword, wasExistingUser: !!edgeData.userExists || !!existingRow };
   }, []);
 
+  // Programa de Indicadores: cria o acesso do indicador (login por CPF,
+  // senha inicial = 3 primeiros dígitos do CPF, troca obrigatória no 1º acesso).
+  const createIndicador = useCallback(async (input: {
+    name: string;
+    phone: string;
+    dateOfBirth: string;
+    cpf: string;
+    email: string;
+    responsavelGestorId?: string;
+    commissionCoefficient?: number;
+  }) => {
+    const cpfDigits = String(input.cpf || '').replace(/\D/g, '');
+    if (cpfDigits.length !== 11) throw new Error('Informe um CPF válido com 11 dígitos.');
+    const tempPassword = cpfDigits.slice(0, 3);
+
+    const { data: edgeData, error: edgeError } = await supabase.functions.invoke('create-or-link-consultant', {
+      body: { email: input.email, name: input.name, tempPassword, login: cpfDigits, role: 'INDICADOR' },
+    });
+    if (edgeError) throw edgeError;
+    if ((edgeData as any)?.error) throw new Error((edgeData as any).error);
+    const authUserId = (edgeData as any).authUserId as string;
+    if (!authUserId) throw new Error('Não foi possível criar o acesso do indicador.');
+
+    const memberData = buildTeamMemberData({
+      id: '',
+      name: input.name,
+      email: input.email,
+      phone: input.phone,
+      dateOfBirth: input.dateOfBirth,
+      cpf: cpfDigits,
+      roles: ['INDICADOR'],
+      hierarchyLevel: 'INDICADOR',
+      isActive: true,
+      authUserId,
+      indicadorResponsavelId: input.responsavelGestorId || '',
+      commissionCoefficient: input.commissionCoefficient,
+    } as TeamMember);
+
+    const { data: existingRow } = await supabase
+      .from('team_members')
+      .select('id')
+      .eq('data->>authUserId', authUserId)
+      .limit(1)
+      .maybeSingle();
+
+    let rowId: string;
+    if (existingRow?.id) {
+      rowId = existingRow.id;
+      const { error } = await supabase
+        .from('team_members')
+        .update({ cpf: cpfDigits, data: memberData })
+        .eq('id', rowId);
+      if (error) throw error;
+    } else {
+      const { data, error } = await supabase
+        .from('team_members')
+        .insert({ user_id: JOAO_GESTOR_AUTH_ID, cpf: cpfDigits, data: memberData })
+        .select()
+        .single();
+      if (error) throw error;
+      rowId = data.id;
+    }
+
+    const newMember = normalizeTeamMemberRecord({ id: rowId, cpf: cpfDigits, data: memberData });
+    setTeamMembers(prev => [...prev.filter(item => item.id !== rowId), newMember]);
+    return { member: newMember, tempPassword, authUserId };
+  }, []);
+
   const updateTeamMember = useCallback(async (id: string, updates: Partial<TeamMember>) => {
     const member = teamMembers.find(m => m.id === id);
     if (!member) throw new Error("Membro não encontrado.");
@@ -1761,7 +1829,7 @@ const updateProcess = useCallback(async (id: string, updates: Partial<Process>, 
     addFinancialEntry, updateFinancialEntry, deleteFinancialEntry,
     updateFormCadastro, deleteFormCadastro, getFormFilesForSubmission: (submissionId: string) => formFiles.filter(f => f.submission_id === submissionId),
     addFeedback, updateFeedback, deleteFeedback, addTeamMemberFeedback, updateTeamMemberFeedback, deleteTeamMemberFeedback,
-    addTeamMember, updateTeamMember, deleteTeamMember,
+    addTeamMember, createIndicador, updateTeamMember, deleteTeamMember,
     addTeamProductionGoal, updateTeamProductionGoal, deleteTeamProductionGoal,
     hasPendingSecretariaTasks,
     addColdCallLead, updateColdCallLead, deleteColdCallLead, addColdCallLog, getColdCallMetrics, addColdCallLeadsWithAssignments, addColdCallLogForConsultant,
@@ -1797,7 +1865,7 @@ const updateProcess = useCallback(async (id: string, updates: Partial<Process>, 
     addFinancialEntry, updateFinancialEntry, deleteFinancialEntry,
     updateFormCadastro, deleteFormCadastro,
     addFeedback, updateFeedback, deleteFeedback, addTeamMemberFeedback, updateTeamMemberFeedback, deleteTeamMemberFeedback,
-    addTeamMember, updateTeamMember, deleteTeamMember,
+    addTeamMember, createIndicador, updateTeamMember, deleteTeamMember,
     addTeamProductionGoal, updateTeamProductionGoal, deleteTeamProductionGoal,
     addCutoffPeriod, updateCutoffPeriod, deleteCutoffPeriod,
     hasPendingSecretariaTasks,

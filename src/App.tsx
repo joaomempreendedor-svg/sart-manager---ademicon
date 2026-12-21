@@ -10,6 +10,7 @@ import { GestorLayout } from '@/components/GestorLayout';
 import { ProtectedLayout } from '@/layouts/ProtectedLayout';
 import { SecretariaLayout } from '@/layouts/SecretariaLayout';
 import { ConsultorLayout } from '@/components/ConsultorLayout';
+import { IndicadorLayout } from '@/components/IndicadorLayout';
 
 /**
  * Telas carregadas sob demanda (code splitting): o login e os links públicos
@@ -54,6 +55,11 @@ const Contratos = lazy(() => import('@/pages/gestor/Contratos'));
 const DailyMetricsConfig = lazy(() => import('@/pages/gestor/MetricsConfig'));
 const DailyMetricsDetail = lazy(() => import('@/pages/gestor/DailyMetricsDetail'));
 const ColdCallMetricsPage = lazy(() => import('@/pages/gestor/ColdCallMetricsPage'));
+const Indicadores = lazy(() => import('@/pages/gestor/Indicadores').then(m => ({ default: m.Indicadores })));
+const IndicadorDashboard = lazy(() => import('@/pages/indicador/IndicadorDashboard').then(m => ({ default: m.IndicadorDashboard })));
+const IndicadorMinhasIndicacoes = lazy(() => import('@/pages/indicador/IndicadorMinhasIndicacoes').then(m => ({ default: m.IndicadorMinhasIndicacoes })));
+const IndicadorRanking = lazy(() => import('@/pages/indicador/IndicadorRanking').then(m => ({ default: m.IndicadorRanking })));
+const IndicadorComissoes = lazy(() => import('@/pages/indicador/IndicadorComissoes').then(m => ({ default: m.IndicadorComissoes })));
 
 const SecretariaDashboard = lazy(() => import('@/pages/secretaria/SecretariaDashboard').then(m => ({ default: m.SecretariaDashboard })));
 const SecretariaDailyChecklist = lazy(() => import('@/pages/secretaria/SecretariaDailyChecklist').then(m => ({ default: m.SecretariaDailyChecklist })));
@@ -117,6 +123,7 @@ const AppRoutes = () => {
           <Route path="form-cadastros" element={<FormCadastros />} />
           <Route path="processos" element={<Processos />} />
           <Route path="contratos" element={<Contratos />} />
+          <Route path="indicadores" element={<Indicadores />} />
         </Route>
       </Route>
 
@@ -131,6 +138,16 @@ const AppRoutes = () => {
           <Route path="hiring-metrics" element={<HiringMetrics />} />
           <Route path="onboarding-admin" element={<OnlineOnboarding />} />
           <Route path="form-cadastros" element={<FormCadastros />} />
+        </Route>
+      </Route>
+
+      <Route element={<ProtectedLayout allowedRoles={['INDICADOR']} />}>
+        <Route path="/indicador" element={<IndicadorLayout />}>
+          <Route index element={<Navigate to="dashboard" replace />} />
+          <Route path="dashboard" element={<IndicadorDashboard />} />
+          <Route path="minhas-indicacoes" element={<IndicadorMinhasIndicacoes />} />
+          <Route path="ranking" element={<IndicadorRanking />} />
+          <Route path="comissoes" element={<IndicadorComissoes />} />
         </Route>
       </Route>
 

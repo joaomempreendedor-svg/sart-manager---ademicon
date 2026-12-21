@@ -22,5 +22,9 @@ export const Home = () => {
     return <Navigate to="/secretaria/dashboard" replace />;
   }
 
+  if (user?.role === 'INDICADOR') {
+    return <Navigate to="/indicador/dashboard" replace />;
+  }
+
   return <Navigate to="/login" replace />;
 };

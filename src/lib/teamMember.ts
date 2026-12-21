@@ -113,6 +113,8 @@ export const normalizeTeamMemberRecord = (record: TeamMemberRecord): TeamMember 
     hierarchyLevel: unifiedRole,
     parentId: data.parentId || '',
     notifyBirthday: data.notifyBirthday !== false,
+    indicadorResponsavelId: data.indicadorResponsavelId || '',
+    commissionCoefficient: typeof data.commissionCoefficient === 'number' ? data.commissionCoefficient : undefined,
     user_id: record.user_id,
     feedbacks: Array.isArray(data.feedbacks) ? data.feedbacks : [],
   };
@@ -135,6 +137,8 @@ export const buildTeamMemberData = (member: TeamMember) => {
     hierarchyLevel: unifiedRole,
     parentId: member.parentId || '',
     notifyBirthday: member.notifyBirthday !== false,
+    indicadorResponsavelId: member.indicadorResponsavelId || '',
+    commissionCoefficient: typeof member.commissionCoefficient === 'number' ? member.commissionCoefficient : undefined,
     authUserId: member.authUserId || null,
     feedbacks: Array.isArray(member.feedbacks) ? member.feedbacks : [],
   };
