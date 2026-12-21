@@ -29,12 +29,28 @@ serve(async (req) => {
       Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
     );
 
-    console.log(`[create-or-link-consultant] Attempting to list users for email: ${email}`);
+    // 1. VERIFICAR SE USUÁRIO JÁ EXISTE COM ESTE EMAIL (todas as páginas!)
+    // Sem paginar, quem está além da 1ª página é tratado como novo e a criação
+    // falha com "Database error creating new user" (e-mail já cadastrado).
+    const findUserByEmail = async () => {
+      const target = email.toLowerCase();
+      let page = 1;
+      while (true) {
+        const { data: pageData, error: pageError } = await supabaseAdmin.auth.admin.listUsers({ page, perPage: 1000 });
+        if (pageError) throw pageError;
+        const users = pageData?.users || [];
+        const found = users.find((user) => user.email?.toLowerCase() === target);
+        if (found) return found;
+        if (users.length < 1000) return null;
+        page += 1;
+      }
+    };
 
-    // 1. VERIFICAR SE USUÁRIO JÁ EXISTE COM ESTE EMAIL
-    const { data: existingUsersData, error: listError } = await supabaseAdmin.auth.admin.listUsers();
-    
-    if (listError) {
+    let existingUser: any = null;
+    try {
+      console.log(`[create-or-link-consultant] Buscando usuário existente: ${email}`);
+      existingUser = await findUserByEmail();
+    } catch (listError: any) {
       console.error(`[create-or-link-consultant] Error listing users: ${listError.message}`, { listError });
       return new Response(JSON.stringify({ error: `Falha ao verificar usuários: ${listError.message}` }), {
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
@@ -42,15 +58,6 @@ serve(async (req) => {
       });
     }
 
-    if (!existingUsersData || !Array.isArray(existingUsersData.users)) {
-        console.error("[create-or-link-consultant] Unexpected structure from listUsers: 'users' array is missing or not an array.", { existingUsersData });
-        return new Response(JSON.stringify({ error: `Falha ao verificar usuários: Resposta inesperada do serviço de autenticação.` }), {
-            headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-            status: 500,
-        });
-    }
-
-    const existingUser = existingUsersData.users.find(user => user.email === email);
     let authUserId: string;
     let userExists = false;
 
@@ -106,17 +113,46 @@ serve(async (req) => {
 
       if (createError) {
         console.error(`[create-or-link-consultant] Error creating user ${email}: ${createError.message}`, { createError });
-        if ((createError as any).details) console.error("Create Error Details:", (createError as any).details);
-        if ((createError as any).cause) console.error("Create Error Cause:", (createError as any).cause);
-        return new Response(JSON.stringify({ error: `Falha ao criar usuário: ${createError.message}` }), {
-          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-          status: 400,
-        });
+
+        // Última tentativa: o e-mail já existia (corrida/paginação) — localiza e usa o fluxo de reset.
+        const racedUser = await findUserByEmail().catch(() => null);
+        if (racedUser) {
+          authUserId = racedUser.id;
+          userExists = true;
+          const { error: racedUpdateError } = await supabaseAdmin.auth.admin.updateUserById(authUserId, {
+            password: tempPassword,
+            user_metadata: {
+              first_name: firstName,
+              last_name: lastName,
+              login: consultantLogin,
+              role: userRole,
+              needs_password_change: true,
+            },
+          });
+          if (!racedUpdateError) {
+            console.log(`[create-or-link-consultant] Usuário existente localizado no retry para ${email}, senha redefinida.`);
+          } else {
+            return new Response(JSON.stringify({ error: `Falha ao resetar senha do usuário existente: ${racedUpdateError.message}` }), {
+              headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+              status: 400,
+            });
+          }
+        } else {
+          return new Response(JSON.stringify({
+            error: `Falha ao criar usuário: ${createError.message}`,
+            code: (createError as any).code || (createError as any).status || null,
+          }), {
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+            status: 400,
+          });
+        }
       }
-      
-      authUserId = newUser.user.id;
-      userExists = false;
-      console.log(`[create-or-link-consultant] New user ${email} created successfully. Auth ID: ${authUserId}`);
+
+      if (!createError) {
+        authUserId = newUser.user.id;
+        userExists = false;
+        console.log(`[create-or-link-consultant] New user ${email} created successfully. Auth ID: ${authUserId}`);
+      }
     }
 
     console.log(`[create-or-link-consultant] Success! AuthUserId: ${authUserId}, UserExists: ${userExists}`);

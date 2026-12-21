@@ -1030,7 +1030,7 @@ export interface AppContextType {
     responsavelGestorId?: string;
     commissionCoefficient?: number;
     indicadorRates?: IndicadorRates;
-  }) => Promise<{ member: TeamMember; tempPassword: string; authUserId: string; passwordMode: 'cpf3' | 'cpf6' }>;
+  }) => Promise<{ member: TeamMember; tempPassword: string; authUserId: string; passwordMode: 'cpf3' | 'cpf6' | 'gerada' }>;
   updateTeamMember: (id: string, updates: Partial<TeamMember>) => Promise<{ success: boolean; message?: string }>;
   deleteTeamMember: (id: string) => Promise<void>;
   addTeamProductionGoal: (goal: Omit<TeamProductionGoal, 'id' | 'user_id' | 'created_at' | 'updated_at'>) => Promise<TeamProductionGoal>;
