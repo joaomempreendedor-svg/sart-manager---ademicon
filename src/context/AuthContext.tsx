@@ -64,7 +64,9 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         ? 'GESTOR'
         : teamRoles.includes('SECRETARIA')
           ? 'SECRETARIA'
-          : 'CONSULTOR';
+          : teamRoles.includes('INDICADOR')
+            ? 'INDICADOR'
+            : 'CONSULTOR';
 
       return {
         id: session.user.id,

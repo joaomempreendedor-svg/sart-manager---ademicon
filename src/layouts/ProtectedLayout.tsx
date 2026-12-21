@@ -37,10 +37,25 @@ export const ProtectedLayout: React.FC<ProtectedLayoutProps> = ({ allowedRoles }
     return <Navigate to="/pending-approval" replace />;
   }
 
+  // Indicador bloqueado/desativado pelo gestor: não acessa a área dele.
+  if (user.role === 'INDICADOR' && user.isActive === false) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-gray-50 p-4 dark:bg-slate-900">
+        <div className="w-full max-w-md rounded-2xl border border-gray-200 bg-white p-6 text-center shadow-sm dark:border-slate-700 dark:bg-slate-800">
+          <h1 className="text-lg font-bold text-gray-900 dark:text-white">Acesso bloqueado</h1>
+          <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">
+            Seu acesso ao Programa de Indicadores está bloqueado no momento. Fale com o gestor responsável para reativar.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
   // Verifica se o usuário tem a role permitida para a rota atual
   if (!allowedRoles.includes(user.role)) {
     // Redireciona para o dashboard padrão do usuário se não for permitido para esta rota
     if (user.role === 'SECRETARIA') return <Navigate to="/secretaria/dashboard" replace />;
+    if (user.role === 'INDICADOR') return <Navigate to="/indicador/dashboard" replace />;
     if (user.role === 'CONSULTOR') return <Navigate to="/consultor/dashboard" replace />;
     return <Navigate to="/gestor/dashboard" replace />;
   }
