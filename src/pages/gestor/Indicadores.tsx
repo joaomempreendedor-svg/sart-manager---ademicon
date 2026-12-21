@@ -25,6 +25,7 @@ import { formatCpf, generateRandomPassword } from '@/utils/authUtils';
 import { hasRole } from '@/lib/teamMember';
 import {
   buildIndicadorRanking,
+  formatIndicadorRates,
   deriveIndicacaoStatus,
   fetchIndicacoes,
   getIndicadorCommissionTotals,
@@ -74,13 +75,17 @@ export const Indicadores = () => {
   const [formCpf, setFormCpf] = useState('');
   const [formEmail, setFormEmail] = useState('');
   const [formResponsavelId, setFormResponsavelId] = useState('');
-  const [formCoefficient, setFormCoefficient] = useState('');
+  const [formRate1, setFormRate1] = useState('');
+  const [formRate2, setFormRate2] = useState('');
+  const [formRate3, setFormRate3] = useState('');
 
   const [credentialsModal, setCredentialsModal] = useState<{ title: string; email: string; password: string; hint?: string } | null>(null);
   const [linkingIndicacao, setLinkingIndicacao] = useState<Indicacao | null>(null);
   const [linkSearch, setLinkSearch] = useState('');
   const [selectedCommissionId, setSelectedCommissionId] = useState('');
-  const [linkCoefficient, setLinkCoefficient] = useState('');
+  const [linkRate1, setLinkRate1] = useState('');
+  const [linkRate2, setLinkRate2] = useState('');
+  const [linkRate3, setLinkRate3] = useState('');
   const [isLinking, setIsLinking] = useState(false);
 
   const loadIndicacoes = async () => {
@@ -156,9 +161,10 @@ export const Indicadores = () => {
       const commission = commissionsById.get(String(indicacao.commissionId));
       if (!commission || !matchesPeriod(commission.date)) return;
       const member = memberByAuthId.get(indicacao.indicadorId);
-      const coefficient =
-        indicacao.coeficienteAplicado ?? commission.indicadorCoefficient ?? member?.commissionCoefficient ?? 0;
-      const totals = getIndicadorCommissionTotals(commission, coefficient);
+      const totals = getIndicadorCommissionTotals(commission, {
+        rates: indicacao.indicadorRates ?? commission.indicadorRates ?? member?.indicadorRates,
+        coefficient: indicacao.coeficienteAplicado ?? commission.indicadorCoefficient ?? member?.commissionCoefficient,
+      });
       vendasPeriodo += 1;
       volumePeriodo += Number(commission.value) || 0;
       comissaoGerada += totals.total;
@@ -203,6 +209,27 @@ export const Indicadores = () => {
     [indicadores, indicacoes, commissions],
   );
 
+  const readFormRates = () => {
+    const rates = {
+      p1_10: parseCoefficient(formRate1),
+      p11_13: parseCoefficient(formRate2),
+      p14_mais: parseCoefficient(formRate3),
+    };
+    return rates.p1_10 > 0 || rates.p11_13 > 0 || rates.p14_mais > 0 ? rates : undefined;
+  };
+
+  const ratesFromMember = (member?: TeamMember | null) => {
+    if (member?.indicadorRates) {
+      return {
+        r1: String(member.indicadorRates.p1_10),
+        r2: String(member.indicadorRates.p11_13),
+        r3: String(member.indicadorRates.p14_mais),
+      };
+    }
+    const legacy = member?.commissionCoefficient !== undefined ? String(member.commissionCoefficient) : '';
+    return { r1: legacy, r2: legacy, r3: legacy };
+  };
+
   const openCreateModal = () => {
     setEditingMember(null);
     setFormName('');
@@ -211,7 +238,9 @@ export const Indicadores = () => {
     setFormCpf('');
     setFormEmail('');
     setFormResponsavelId('');
-    setFormCoefficient('');
+    setFormRate1('');
+    setFormRate2('');
+    setFormRate3('');
     setIsIndicadorModalOpen(true);
   };
 
@@ -223,7 +252,7 @@ export const Indicadores = () => {
     setFormCpf(member.cpf || '');
     setFormEmail(member.email || '');
     setFormResponsavelId(member.indicadorResponsavelId || '');
-    setFormCoefficient(member.commissionCoefficient !== undefined ? String(member.commissionCoefficient) : '');
+    { const r = ratesFromMember(member); setFormRate1(r.r1); setFormRate2(r.r2); setFormRate3(r.r3); }
     setIsIndicadorModalOpen(true);
   };
 
@@ -237,7 +266,8 @@ export const Indicadores = () => {
           phone: formPhone.trim(),
           dateOfBirth: formBirthDate || undefined,
           indicadorResponsavelId: formResponsavelId || undefined,
-          commissionCoefficient: parseCoefficient(formCoefficient) || undefined,
+          indicadorRates: readFormRates(),
+          commissionCoefficient: undefined,
         });
         toast.success('Indicador atualizado!');
       } else {
@@ -248,13 +278,15 @@ export const Indicadores = () => {
           cpf: formCpf,
           email: formEmail.trim(),
           responsavelGestorId: formResponsavelId || undefined,
-          commissionCoefficient: parseCoefficient(formCoefficient) || undefined,
+          indicadorRates: readFormRates(),
         });
         setCredentialsModal({
           title: `Acesso de ${formName.trim()} criado!`,
           email: formEmail.trim(),
           password: result.tempPassword,
-          hint: 'Senha inicial = 3 primeiros dígitos do CPF. O indicador troca no primeiro acesso. Login pelo CPF completo.',
+          hint: result.passwordMode === 'cpf6'
+            ? 'O Supabase não aceita senha de só 3 dígitos: usamos 6 dígitos do CPF (3 primeiros + 3 últimos). Troca obrigatória no primeiro acesso.'
+            : 'Senha inicial = 3 primeiros dígitos do CPF. O indicador troca no primeiro acesso. Login pelo CPF completo.',
         });
       }
       setIsIndicadorModalOpen(false);
@@ -299,7 +331,7 @@ export const Indicadores = () => {
     setLinkingIndicacao(indicacao);
     setLinkSearch('');
     setSelectedCommissionId('');
-    setLinkCoefficient(member?.commissionCoefficient !== undefined ? String(member.commissionCoefficient) : '');
+    { const r = ratesFromMember(member); setLinkRate1(r.r1); setLinkRate2(r.r2); setLinkRate3(r.r3); }
   };
 
   const linkCandidates = useMemo(() => {
@@ -322,24 +354,35 @@ export const Indicadores = () => {
     [commissions, selectedCommissionId],
   );
 
+  const linkRates = useMemo(() => {
+    const rates = {
+      p1_10: parseCoefficient(linkRate1),
+      p11_13: parseCoefficient(linkRate2),
+      p14_mais: parseCoefficient(linkRate3),
+    };
+    return rates.p1_10 > 0 || rates.p11_13 > 0 || rates.p14_mais > 0 ? rates : undefined;
+  }, [linkRate1, linkRate2, linkRate3]);
+
   const linkPreview = useMemo(() => {
     if (!selectedLinkCommission) return null;
-    return getIndicadorCommissionTotals(selectedLinkCommission, parseCoefficient(linkCoefficient));
-  }, [selectedLinkCommission, linkCoefficient]);
+    return getIndicadorCommissionTotals(selectedLinkCommission, { rates: linkRates });
+  }, [selectedLinkCommission, linkRates]);
 
   const handleConfirmLink = async (commission: Commission) => {
     if (!linkingIndicacao) return;
-    const coefficient = parseCoefficient(linkCoefficient);
+    const coefficient = undefined;
     setIsLinking(true);
     try {
       await updateCommission(commission.id, {
         indicacaoId: linkingIndicacao.id,
         indicadorAuthId: linkingIndicacao.indicadorId,
-        indicadorCoefficient: coefficient || undefined,
+        indicadorCoefficient: coefficient,
+        indicadorRates: linkRates,
       });
       await updateIndicacao(linkingIndicacao.id, {
         commissionId: String(commission.id),
-        coeficienteAplicado: coefficient || undefined,
+        coeficienteAplicado: coefficient,
+        indicadorRates: linkRates,
       });
       toast.success(`Venda de ${commission.clientName} vinculada a ${linkingIndicacao.nomeIndicado}!`);
       setLinkingIndicacao(null);
@@ -359,8 +402,9 @@ export const Indicadores = () => {
         indicacaoId: undefined,
         indicadorAuthId: undefined,
         indicadorCoefficient: undefined,
+        indicadorRates: undefined,
       });
-      await updateIndicacao(indicacao.id, { commissionId: undefined, coeficienteAplicado: undefined });
+      await updateIndicacao(indicacao.id, { commissionId: undefined, coeficienteAplicado: undefined, indicadorRates: undefined });
       toast.success('Comissão desvinculada.');
       await loadIndicacoes();
     } catch {
@@ -449,7 +493,7 @@ export const Indicadores = () => {
                 <th className="px-4 py-3">Nome</th>
                 <th className="px-4 py-3">Contato</th>
                 <th className="px-4 py-3">Responsável</th>
-                <th className="px-4 py-3 text-right">Coef. %</th>
+                <th className="px-4 py-3 text-right">Coef. % (1–10 / 11–13 / 14+)</th>
                 <th className="px-4 py-3">Status</th>
                 <th className="px-4 py-3 text-right">Ações</th>
               </tr>
@@ -469,8 +513,8 @@ export const Indicadores = () => {
                   <td className="px-4 py-3 text-gray-600 dark:text-gray-300">
                     {resolveMemberName(teamMembers, member.indicadorResponsavelId) || '—'}
                   </td>
-                  <td className="px-4 py-3 text-right font-bold text-gray-900 dark:text-white">
-                    {member.commissionCoefficient !== undefined ? `${member.commissionCoefficient}%` : '—'}
+                  <td className="px-4 py-3 text-right text-xs font-bold text-gray-900 dark:text-white">
+                    {formatIndicadorRates({ rates: member.indicadorRates, coefficient: member.commissionCoefficient })}
                   </td>
                   <td className="px-4 py-3">
                     <span
@@ -591,7 +635,7 @@ export const Indicadores = () => {
                         <span>
                           <strong className="text-gray-900 dark:text-white">{commission.clientName}</strong>
                           <br />
-                          <span className="text-xs text-gray-400">{formatCurrency(Number(commission.value) || 0)} • coef. {indicacao.coeficienteAplicado ?? commission.indicadorCoefficient ?? '—'}%</span>
+                          <span className="text-xs text-gray-400">{formatCurrency(Number(commission.value) || 0)} • coef. {formatIndicadorRates({ rates: indicacao.indicadorRates ?? commission.indicadorRates, coefficient: indicacao.coeficienteAplicado ?? commission.indicadorCoefficient })}</span>
                         </span>
                       ) : (
                         <span className="text-xs text-gray-400">não vinculada</span>
@@ -732,9 +776,22 @@ export const Indicadores = () => {
                   </select>
                 </div>
                 <div>
-                  <label className={labelClass} htmlFor="ind-coef">Coeficiente (% do crédito)</label>
-                  <input id="ind-coef" inputMode="decimal" value={formCoefficient} onChange={(e) => setFormCoefficient(e.target.value)} className={inputClass} placeholder="Ex.: 0,5" />
-                  <p className="mt-1 text-[11px] text-gray-400">% sobre o crédito vendido (líquido de 20%), padrão deste indicador.</p>
+                  <span className={labelClass}>Coeficientes por parcela (% do crédito)</span>
+                  <div className="space-y-2">
+                    <div className="flex items-center gap-2">
+                      <label className="w-28 text-xs font-semibold text-gray-500 dark:text-gray-400" htmlFor="ind-coef-1">1ª à 10ª</label>
+                      <input id="ind-coef-1" inputMode="decimal" value={formRate1} onChange={(e) => setFormRate1(e.target.value)} className={inputClass} placeholder="Ex.: 0,05" />
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <label className="w-28 text-xs font-semibold text-gray-500 dark:text-gray-400" htmlFor="ind-coef-2">11ª à 13ª</label>
+                      <input id="ind-coef-2" inputMode="decimal" value={formRate2} onChange={(e) => setFormRate2(e.target.value)} className={inputClass} placeholder="Ex.: 0,08" />
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <label className="w-28 text-xs font-semibold text-gray-500 dark:text-gray-400" htmlFor="ind-coef-3">14ª em diante</label>
+                      <input id="ind-coef-3" inputMode="decimal" value={formRate3} onChange={(e) => setFormRate3(e.target.value)} className={inputClass} placeholder="Ex.: 0,1" />
+                    </div>
+                  </div>
+                  <p className="mt-1 text-[11px] text-gray-400">Igual ao cadastro de venda: % do crédito por parcela (líquido de 20%), padrão deste indicador.</p>
                 </div>
               </div>
 
@@ -804,22 +861,20 @@ export const Indicadores = () => {
                   className="w-full rounded-lg border border-gray-300 bg-white py-2 pl-10 pr-3 text-sm text-gray-900 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500 dark:border-slate-600 dark:bg-slate-700 dark:text-white"
                 />
               </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <label className="text-xs font-bold text-gray-500 dark:text-gray-400" htmlFor="link-coef">
-                  Coeficiente desta venda (% do crédito):
-                </label>
-                <input
-                  id="link-coef"
-                  inputMode="decimal"
-                  value={linkCoefficient}
-                  onChange={(event) => setLinkCoefficient(event.target.value)}
-                  className="w-28 rounded-lg border border-gray-300 bg-white px-2.5 py-1.5 text-sm font-bold text-gray-900 focus:border-brand-500 focus:outline-none dark:border-slate-600 dark:bg-slate-700 dark:text-white"
-                  placeholder="Ex.: 0,5"
-                />
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-bold text-gray-500 dark:text-gray-400">Coeficientes desta venda (% do crédito por parcela):</span>
+                  <label className="text-xs font-semibold text-gray-500 dark:text-gray-400" htmlFor="link-coef-1">1ª–10ª</label>
+                  <input id="link-coef-1" inputMode="decimal" value={linkRate1} onChange={(e) => setLinkRate1(e.target.value)} className="w-24 rounded-lg border border-gray-300 bg-white px-2.5 py-1.5 text-sm font-bold text-gray-900 focus:border-brand-500 focus:outline-none dark:border-slate-600 dark:bg-slate-700 dark:text-white" placeholder="0,05" />
+                  <label className="text-xs font-semibold text-gray-500 dark:text-gray-400" htmlFor="link-coef-2">11ª–13ª</label>
+                  <input id="link-coef-2" inputMode="decimal" value={linkRate2} onChange={(e) => setLinkRate2(e.target.value)} className="w-24 rounded-lg border border-gray-300 bg-white px-2.5 py-1.5 text-sm font-bold text-gray-900 focus:border-brand-500 focus:outline-none dark:border-slate-600 dark:bg-slate-700 dark:text-white" placeholder="0,08" />
+                  <label className="text-xs font-semibold text-gray-500 dark:text-gray-400" htmlFor="link-coef-3">14ª+</label>
+                  <input id="link-coef-3" inputMode="decimal" value={linkRate3} onChange={(e) => setLinkRate3(e.target.value)} className="w-24 rounded-lg border border-gray-300 bg-white px-2.5 py-1.5 text-sm font-bold text-gray-900 focus:border-brand-500 focus:outline-none dark:border-slate-600 dark:bg-slate-700 dark:text-white" placeholder="0,1" />
+                </div>
                 {selectedLinkCommission && linkPreview && (
-                  <span className="text-xs font-semibold text-green-700 dark:text-green-300">
-                    Indicador recebe {formatCurrency(linkPreview.total)} no total ({formatCurrency(linkPreview.perInstallment)}/parcela)
-                  </span>
+                  <p className="mt-2 text-xs font-semibold text-green-700 dark:text-green-300">
+                    Indicador recebe {formatCurrency(linkPreview.total)} no total ({formatCurrency(linkPreview.perInstallment)} na 1ª parcela)
+                  </p>
                 )}
               </div>
             </div>

@@ -3,7 +3,7 @@ import { Banknote, CalendarDays, Loader2 } from 'lucide-react';
 
 import { useApp } from '@/context/AppContext';
 import { useAuth } from '@/context/AuthContext';
-import { fetchIndicacoes, getIndicadorCommissionTotals, getIndicadorPrevia } from '@/lib/indicacoes';
+import { fetchIndicacoes, formatIndicadorRates, getIndicadorCommissionTotals, getIndicadorPrevia } from '@/lib/indicacoes';
 import { Indicacao } from '@/types';
 
 const formatCurrency = (value: number) =>
@@ -42,10 +42,14 @@ export const IndicadorComissoes = () => {
     };
   }, [user?.id]);
 
-  const defaultCoefficient = useMemo(() => {
-    const member = teamMembers.find((item) => item.authUserId === user?.id || item.id === user?.id);
-    return member?.commissionCoefficient ?? 0;
-  }, [teamMembers, user?.id]);
+  const myMember = useMemo(
+    () => teamMembers.find((item) => item.authUserId === user?.id || item.id === user?.id),
+    [teamMembers, user?.id],
+  );
+  const defaultCoefficientInput = {
+    rates: myMember?.indicadorRates,
+    coefficient: myMember?.commissionCoefficient,
+  };
 
   const commissionsById = useMemo(
     () => new Map(commissions.map((commission) => [String(commission.id), commission])),
@@ -59,16 +63,19 @@ export const IndicadorComissoes = () => {
         .map((indicacao) => {
           const commission = commissionsById.get(String(indicacao.commissionId));
           if (!commission) return null;
-          const coefficient = indicacao.coeficienteAplicado ?? commission.indicadorCoefficient ?? defaultCoefficient;
-          return { indicacao, commission, coefficient, totals: getIndicadorCommissionTotals(commission, coefficient) };
+          const coefficientInput = {
+            rates: indicacao.indicadorRates ?? commission.indicadorRates ?? myMember?.indicadorRates,
+            coefficient: indicacao.coeficienteAplicado ?? commission.indicadorCoefficient ?? myMember?.commissionCoefficient,
+          };
+          return { indicacao, commission, coefficientInput, totals: getIndicadorCommissionTotals(commission, coefficientInput) };
         })
         .filter(Boolean) as Array<{
         indicacao: Indicacao;
         commission: (typeof commissions)[number];
-        coefficient: number;
+        coefficientInput: typeof defaultCoefficientInput;
         totals: ReturnType<typeof getIndicadorCommissionTotals>;
       }>,
-    [indicacoes, commissionsById, defaultCoefficient],
+    [indicacoes, commissionsById, myMember],
   );
 
   const summary = useMemo(() => {
@@ -82,8 +89,9 @@ export const IndicadorComissoes = () => {
   }, [linkedRows]);
 
   const previa = useMemo(
-    () => getIndicadorPrevia(indicacoes, crmLeads, crmStages, defaultCoefficient),
-    [indicacoes, crmLeads, crmStages, defaultCoefficient],
+    () => getIndicadorPrevia(indicacoes, crmLeads, crmStages, defaultCoefficientInput),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [indicacoes, crmLeads, crmStages, myMember],
   );
 
   if (isLoading) {
@@ -128,7 +136,7 @@ export const IndicadorComissoes = () => {
         </div>
       ) : (
         <div className="space-y-3">
-          {linkedRows.map(({ indicacao, commission, coefficient, totals }) => (
+          {linkedRows.map(({ indicacao, commission, coefficientInput, totals }) => (
             <div key={indicacao.id} className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm dark:border-slate-700 dark:bg-slate-800">
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
@@ -152,8 +160,8 @@ export const IndicadorComissoes = () => {
                   <p className="font-bold text-gray-900 dark:text-white">{formatCurrency(Number(commission.netValue) || 0)}</p>
                 </div>
                 <div>
-                  <p className="text-[11px] font-bold uppercase text-gray-400">Seu coeficiente</p>
-                  <p className="font-bold text-gray-900 dark:text-white">{coefficient}% do crédito</p>
+                  <p className="text-[11px] font-bold uppercase text-gray-400">Seus coeficientes (1–10 / 11–13 / 14+)</p>
+                  <p className="font-bold text-gray-900 dark:text-white">{formatIndicadorRates(coefficientInput)}% do crédito</p>
                 </div>
                 <div>
                   <p className="text-[11px] font-bold uppercase text-gray-400">Sua comissão total</p>
@@ -164,7 +172,7 @@ export const IndicadorComissoes = () => {
               <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-xs text-gray-500 dark:text-gray-400">
                 <span>Recebido: <strong className="text-green-600 dark:text-green-400">{formatCurrency(totals.recebidas)}</strong></span>
                 <span>A receber: <strong className="text-yellow-700 dark:text-yellow-300">{formatCurrency(totals.aReceber)}</strong></span>
-                <span>Por parcela: <strong className="text-gray-700 dark:text-gray-200">{formatCurrency(totals.perInstallment)}</strong></span>
+                <span>1ª parcela: <strong className="text-gray-700 dark:text-gray-200">{formatCurrency(totals.perInstallment)}</strong></span>
                 {totals.nextCompetenceMonth && (
                   <span className="inline-flex items-center gap-1">
                     <CalendarDays className="h-3.5 w-3.5" />
