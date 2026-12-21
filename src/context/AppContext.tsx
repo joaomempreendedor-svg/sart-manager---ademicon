@@ -1325,8 +1325,14 @@ const updateProcess = useCallback(async (id: string, updates: Partial<Process>, 
     if (cpfDigits.length !== 11) throw new Error('Informe um CPF válido com 11 dígitos.');
 
     const invokeCreateIndicador = async (tempPassword: string) => {
+      // ATENÇÃO: a trigger de criação de perfil no Auth rejeita role='INDICADOR'
+      // (check constraint de profiles.role) e derruba a criação com
+      // "Database error creating new user". Criamos com role CONSULTOR no Auth
+      // e o papel INDICADOR vale pelo cadastro em team_members (precedência no
+      // AuthContext). Quando a constraint for corrigida no banco (SQL
+      // supabase/fix_profiles_role_indicador.sql), pode voltar para INDICADOR.
       const { data, error } = await supabase.functions.invoke('create-or-link-consultant', {
-        body: { email: input.email, name: input.name, tempPassword, login: cpfDigits, role: 'INDICADOR' },
+        body: { email: input.email, name: input.name, tempPassword, login: cpfDigits, role: 'CONSULTOR' },
       });
       if (error) {
         // FunctionsHttpError esconde o corpo: tenta ler a mensagem real da edge.
@@ -1434,6 +1440,14 @@ const updateProcess = useCallback(async (id: string, updates: Partial<Process>, 
 
     const authUserId = edgeData.authUserId as string;
     if (!authUserId) throw new Error('Não foi possível criar o acesso do indicador.');
+
+    // Best-effort: força a troca de senha no 1º acesso. A troca do role do
+    // perfil para INDICADOR pode ser rejeitada pela constraint antiga —
+    // se falhar, o papel vale pelo cadastro em team_members (ver AuthContext).
+    try {
+      await supabase.from('profiles').update({ needs_password_change: true }).eq('id', authUserId);
+      await supabase.from('profiles').update({ role: 'INDICADOR' }).eq('id', authUserId);
+    } catch { /* ignorado: papel INDICADOR vem do team_members */ }
 
     const memberData = buildTeamMemberData({
       id: '',

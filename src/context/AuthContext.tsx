@@ -68,11 +68,18 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
             ? 'INDICADOR'
             : 'CONSULTOR';
 
+      // Papel explícito do cadastro do time tem precedência quando não é o
+      // padrão CONSULTOR (ex.: indicador criado com role CONSULTOR no Auth
+      // por causa da constraint de profiles — ver createIndicador).
+      const resolvedRole = teamData && roleFromTeam !== 'CONSULTOR'
+        ? roleFromTeam
+        : (profile?.role || roleFromTeam).toUpperCase();
+
       return {
         id: session.user.id,
         name,
         email: teamData?.email || session.user.email || '',
-        role: (profile?.role || roleFromTeam).toUpperCase() as UserRole,
+        role: resolvedRole as UserRole,
         isActive,
         login: profile?.login,
         hasLogin: !!profile?.login,
