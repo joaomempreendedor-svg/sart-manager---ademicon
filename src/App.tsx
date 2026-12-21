@@ -56,6 +56,7 @@ const DailyMetricsConfig = lazy(() => import('@/pages/gestor/MetricsConfig'));
 const DailyMetricsDetail = lazy(() => import('@/pages/gestor/DailyMetricsDetail'));
 const ColdCallMetricsPage = lazy(() => import('@/pages/gestor/ColdCallMetricsPage'));
 const Indicadores = lazy(() => import('@/pages/gestor/Indicadores').then(m => ({ default: m.Indicadores })));
+const CrmConfig = lazy(() => import('@/pages/gestor/CrmConfig'));
 const IndicadorDashboard = lazy(() => import('@/pages/indicador/IndicadorDashboard').then(m => ({ default: m.IndicadorDashboard })));
 const IndicadorMinhasIndicacoes = lazy(() => import('@/pages/indicador/IndicadorMinhasIndicacoes').then(m => ({ default: m.IndicadorMinhasIndicacoes })));
 const IndicadorRanking = lazy(() => import('@/pages/indicador/IndicadorRanking').then(m => ({ default: m.IndicadorRanking })));
@@ -124,6 +125,7 @@ const AppRoutes = () => {
           <Route path="processos" element={<Processos />} />
           <Route path="contratos" element={<Contratos />} />
           <Route path="indicadores" element={<Indicadores />} />
+          <Route path="crm-config" element={<CrmConfig />} />
         </Route>
       </Route>
 
