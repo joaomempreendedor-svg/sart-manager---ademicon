@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
 import { useAuth } from '@/context/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
 import { User, Mail, Lock, Save, Loader2, AlertTriangle, CheckCircle2, ShieldCheck } from 'lucide-react';
@@ -118,6 +119,28 @@ export const Profile = () => {
           </div>
         </div>
       )}
+
+      <div className="mb-6">
+        <Link
+          to={
+            user?.role === 'ADMIN' || user?.role === 'GESTOR'
+              ? '/gestor/dashboard'
+              : user?.role === 'SECRETARIA'
+                ? '/secretaria/dashboard'
+                : user?.role === 'INDICADOR'
+                  ? '/indicador/dashboard'
+                  : '/consultor/dashboard'
+          }
+          className="inline-flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-brand-700"
+        >
+          Ir para o meu painel
+        </Link>
+        {user?.needs_password_change && (
+          <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
+            Troque a senha abaixo antes de continuar para o painel.
+          </p>
+        )}
+      </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
         {/* Profile Info */}
