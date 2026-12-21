@@ -1,5 +1,6 @@
 import { supabase } from '@/integrations/supabase/client';
 import { COMMISSION_TAX_MULTIPLIER } from '@/lib/commissionTax';
+import { buildCommissionPayload } from '@/lib/commissionImport';
 import { Commission, CrmLead, CrmStage, Indicacao, IndicacaoStatus, IndicadorRates, TeamMember } from '@/types';
 
 const GESTOR_USER_ID = '0c6d71b7-daeb-4dde-8eec-0e7a8ffef658';
@@ -329,6 +330,141 @@ export const suggestCommissionsForIndicacao = (indicacao: Indicacao, commissions
 };
 
 export const normalizePhoneDigits = (value: string) => String(value || '').replace(/\D/g, '');
+
+/** Taxas padrão do consultor nas faixas (%), mesmas frações do cálculo atual de comissões. */
+const CONSULTANT_DEFAULT_RATES_PCT = { p1_10: 0.1288, p11_13: 0.2374, p15: 0.3 };
+
+export interface BuildCommissionFromLeadParams {
+  indicacao: Indicacao;
+  clienteNome: string;
+  credito: number;
+  dataVenda: string;
+  tipo: Commission['type'];
+  grupo: string;
+  cota: string;
+  pv: string;
+  consultorNome: string;
+  gestorNome?: string;
+  indicadorNome: string;
+  indRates?: IndicadorRates;
+  gestorRates?: IndicadorRates;
+}
+
+/**
+ * Monta a comissão de uma venda do CRM já vinculada à indicação, com a
+ * condição gestor×indicador por faixa (percentuais por parcela, igual ao
+ * cadastro de venda): customRules com consultor (padrão atual), gestor e
+ * anjo/indicador definidos; valores brutos coerentes com o relatório atual.
+ */
+export const buildCommissionFromLead = (
+  params: BuildCommissionFromLeadParams,
+): Omit<Commission, 'db_id' | 'criado_em'> => {
+  const { indicacao, indRates, gestorRates } = params;
+  const credit = Number(params.credito) || 0;
+
+  const base = buildCommissionPayload({
+    id: '',
+    clientName: params.clienteNome,
+    date: params.dataVenda,
+    type: params.tipo,
+    group: params.grupo,
+    quota: params.cota,
+    pv: params.pv,
+    value: String(credit),
+    consultant: params.consultorNome,
+    manager: params.gestorNome || 'N/A',
+    hasAngel: true,
+    angel: params.indicadorNome,
+    code: '',
+    company: '',
+    planCondition: '',
+    payment: '',
+    contract: '',
+    taxRate: 20,
+  });
+
+  const c = CONSULTANT_DEFAULT_RATES_PCT;
+  const g = {
+    p1_10: Number(gestorRates?.p1_10) || 0,
+    p11_13: Number(gestorRates?.p11_13) || 0,
+    p14_mais: Number(gestorRates?.p14_mais) || 0,
+  };
+  const i = {
+    p1_10: Number(indRates?.p1_10) || 0,
+    p11_13: Number(indRates?.p11_13) || 0,
+    p14_mais: Number(indRates?.p14_mais) || 0,
+  };
+
+  const consultantGross = credit * ((c.p1_10 * 10 + c.p11_13 * 3 + c.p15 * 2) / 100);
+  const managerGross = credit * ((g.p1_10 * 10 + g.p11_13 * 3 + g.p14_mais * 2) / 100);
+  const angelGross = credit * ((i.p1_10 * 10 + i.p11_13 * 3 + i.p14_mais * 2) / 100);
+
+  return {
+    ...base,
+    id: crypto.randomUUID(),
+    date: params.dataVenda,
+    clientName: params.clienteNome,
+    consultant: params.consultorNome,
+    managerName: params.gestorNome || 'N/A',
+    angelName: params.indicadorNome,
+    value: credit,
+    consultantValue: consultantGross,
+    managerValue: managerGross,
+    angelValue: angelGross,
+    netValue: (consultantGross + managerGross + angelGross) * COMMISSION_TAX_MULTIPLIER,
+    customRules: [
+      { id: 'indicador-1-10', startInstallment: 1, endInstallment: 10, consultantRate: c.p1_10, managerRate: g.p1_10, angelRate: i.p1_10 },
+      { id: 'indicador-11-13', startInstallment: 11, endInstallment: 13, consultantRate: c.p11_13, managerRate: g.p11_13, angelRate: i.p11_13 },
+      { id: 'indicador-14-15', startInstallment: 14, endInstallment: 15, consultantRate: c.p15, managerRate: g.p14_mais, angelRate: i.p14_mais },
+    ],
+    indicacaoId: indicacao.id,
+    indicadorAuthId: indicacao.indicadorId,
+    indicadorRates: indRates,
+    indicadorGestorRates: gestorRates,
+  };
+};
+
+/**
+ * Garante que a indicação tenha lead no CRM (primeira etapa ativa da primeira
+ * pipeline ativa). Retorna o id do lead criado ou o já existente.
+ */
+export const ensureIndicacaoLead = async (
+  indicacao: Indicacao,
+  pipelines: Array<{ id: string; is_active: boolean }>,
+  stages: CrmStage[],
+  addLead: (lead: {
+    consultant_id: string | null;
+    stage_id: string;
+    name: string;
+    data: Record<string, any>;
+  }) => Promise<{ id: string }>,
+): Promise<string | null> => {
+  if (indicacao.crmLeadId) return indicacao.crmLeadId;
+  const pipeline = pipelines.find((item) => item.is_active) || pipelines[0];
+  if (!pipeline) return null;
+  const firstStage = [...stages]
+    .filter((stage) => stage.pipeline_id === pipeline.id && stage.is_active)
+    .sort((a, b) => a.order_index - b.order_index)
+    .find((stage) => !stage.is_won && !stage.is_lost);
+  if (!firstStage) return null;
+
+  const lead = await addLead({
+    consultant_id: null,
+    stage_id: firstStage.id,
+    name: indicacao.nomeIndicado,
+    data: {
+      telefone: indicacao.telefone,
+      conversa: indicacao.conversa,
+      origem: 'Programa de Indicadores',
+      indicadorId: indicacao.indicadorId,
+      indicadorNome: indicacao.indicadorNome,
+      indicacaoId: indicacao.id,
+      consentimento: indicacao.consentimento,
+    },
+  });
+  await updateIndicacao(indicacao.id, { crmLeadId: lead.id });
+  return lead.id;
+};
 
 /** Telefone já existe em indicação ou lead do CRM? (sinaliza, não bloqueia) */
 export const findDuplicatePhone = (

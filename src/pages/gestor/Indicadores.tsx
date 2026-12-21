@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
 import {
   Ban,
+  KanbanSquare,
+  Percent,
   CheckCircle2,
   Eye,
   KeyRound,
@@ -34,8 +36,10 @@ import {
   resolveMemberName,
   suggestCommissionsForIndicacao,
   updateIndicacao,
+  buildCommissionFromLead,
 } from '@/lib/indicacoes';
-import { Commission, Indicacao, TeamMember } from '@/types';
+import { IndicadoresCrm } from '@/pages/gestor/IndicadoresCrm';
+import { Commission, Indicacao, IndicadorRates, TeamMember } from '@/types';
 
 const formatCurrency = (value: number) =>
   (Number.isFinite(value) ? value : 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -56,11 +60,18 @@ const inputClass =
 const labelClass = 'mb-1 block text-xs font-bold uppercase text-gray-500 dark:text-gray-400';
 
 export const Indicadores = () => {
-  const { updateTeamMember, createIndicador, teamMembers, commissions, updateCommission, crmLeads, crmStages, updateCrmLead } = useApp();
+  const { updateTeamMember, createIndicador, teamMembers, commissions, updateCommission, addCommission, crmLeads, crmStages, crmPipelines, updateCrmLead, pvs, indicadorDefaultCommission, updateIndicadorDefaultCommission } = useApp();
   const { resetConsultantPasswordViaEdge } = useAuth();
 
   const [indicacoes, setIndicacoes] = useState<Indicacao[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [activeTab, setActiveTab] = useState<'gestao' | 'crm'>('gestao');
+  const [defInd1, setDefInd1] = useState('');
+  const [defInd2, setDefInd2] = useState('');
+  const [defInd3, setDefInd3] = useState('');
+  const [defGes1, setDefGes1] = useState('');
+  const [defGes2, setDefGes2] = useState('');
+  const [defGes3, setDefGes3] = useState('');
   const [periodStart, setPeriodStart] = useState('');
   const [periodEnd, setPeriodEnd] = useState('');
   const [responsavelFilter, setResponsavelFilter] = useState('all');
@@ -86,6 +97,18 @@ export const Indicadores = () => {
   const [linkRate1, setLinkRate1] = useState('');
   const [linkRate2, setLinkRate2] = useState('');
   const [linkRate3, setLinkRate3] = useState('');
+  const [linkGestor1, setLinkGestor1] = useState('');
+  const [linkGestor2, setLinkGestor2] = useState('');
+  const [linkGestor3, setLinkGestor3] = useState('');
+  const [linkMode, setLinkMode] = useState<'existente' | 'crm'>('crm');
+  const [crmCliente, setCrmCliente] = useState('');
+  const [crmCredito, setCrmCredito] = useState('');
+  const [crmDataVenda, setCrmDataVenda] = useState('');
+  const [crmTipo, setCrmTipo] = useState<'Imóvel' | 'Veículo'>('Imóvel');
+  const [crmGrupo, setCrmGrupo] = useState('');
+  const [crmCota, setCrmCota] = useState('');
+  const [crmPv, setCrmPv] = useState('');
+  const [crmConsultorId, setCrmConsultorId] = useState('');
   const [isLinking, setIsLinking] = useState(false);
 
   const loadIndicacoes = async () => {
@@ -100,6 +123,17 @@ export const Indicadores = () => {
   useEffect(() => {
     loadIndicacoes();
   }, []);
+
+  useEffect(() => {
+    const ind = indicadorDefaultCommission?.indicadorRates;
+    const ges = indicadorDefaultCommission?.gestorRates;
+    setDefInd1(ind?.p1_10 ? String(ind.p1_10) : '');
+    setDefInd2(ind?.p11_13 ? String(ind.p11_13) : '');
+    setDefInd3(ind?.p14_mais ? String(ind.p14_mais) : '');
+    setDefGes1(ges?.p1_10 ? String(ges.p1_10) : '');
+    setDefGes2(ges?.p11_13 ? String(ges.p11_13) : '');
+    setDefGes3(ges?.p14_mais ? String(ges.p14_mais) : '');
+  }, [indicadorDefaultCommission]);
 
   const indicadores = useMemo(
     () => teamMembers.filter((member) => member.hierarchyLevel === 'INDICADOR' || member.roles.includes('INDICADOR')),
@@ -226,6 +260,10 @@ export const Indicadores = () => {
         r3: String(member.indicadorRates.p14_mais),
       };
     }
+    if (!member && indicadorDefaultCommission?.indicadorRates) {
+      const d = indicadorDefaultCommission.indicadorRates;
+      return { r1: d.p1_10 ? String(d.p1_10) : '', r2: d.p11_13 ? String(d.p11_13) : '', r3: d.p14_mais ? String(d.p14_mais) : '' };
+    }
     const legacy = member?.commissionCoefficient !== undefined ? String(member.commissionCoefficient) : '';
     return { r1: legacy, r2: legacy, r3: legacy };
   };
@@ -238,9 +276,7 @@ export const Indicadores = () => {
     setFormCpf('');
     setFormEmail('');
     setFormResponsavelId('');
-    setFormRate1('');
-    setFormRate2('');
-    setFormRate3('');
+    { const r = ratesFromMember(null); setFormRate1(r.r1); setFormRate2(r.r2); setFormRate3(r.r3); }
     setIsIndicadorModalOpen(true);
   };
 
@@ -334,10 +370,37 @@ export const Indicadores = () => {
     setLinkSearch('');
     setSelectedCommissionId('');
     { const r = ratesFromMember(member); setLinkRate1(r.r1); setLinkRate2(r.r2); setLinkRate3(r.r3); }
+    const ges = indicadorDefaultCommission?.gestorRates;
+    setLinkGestor1(ges?.p1_10 ? String(ges.p1_10) : '');
+    setLinkGestor2(ges?.p11_13 ? String(ges.p11_13) : '');
+    setLinkGestor3(ges?.p14_mais ? String(ges.p14_mais) : '');
+
+    const lead = getLeadForIndicacao(indicacao, crmLeads);
+    const leadCredit = Number(lead?.sold_credit_value) || Number(lead?.proposal_value) || 0;
+    setLinkMode(lead && leadCredit > 0 ? 'crm' : 'existente');
+    setCrmCliente(lead?.name || indicacao.nomeIndicado);
+    setCrmCredito(leadCredit ? String(leadCredit) : '');
+    setCrmDataVenda((lead?.sale_date || new Date().toISOString().split('T')[0]) as string);
+    setCrmGrupo(String(lead?.sold_group || ''));
+    setCrmCota(String(lead?.sold_quota || ''));
+    setCrmPv(pvs[0] || '');
+    setCrmConsultorId(lead?.consultant_id || '');
+  };
+
+  const readLinkGestorRates = () => {
+    const rates = {
+      p1_10: parseCoefficient(linkGestor1),
+      p11_13: parseCoefficient(linkGestor2),
+      p14_mais: parseCoefficient(linkGestor3),
+    };
+    return rates.p1_10 > 0 || rates.p11_13 > 0 || rates.p14_mais > 0 ? rates : undefined;
   };
 
   const linkCandidates = useMemo(() => {
     if (!linkingIndicacao) return [] as Commission[];
+    const ownLinked = commissions.filter(
+      (commission) => commission.indicacaoId && String(commission.indicacaoId) === String(linkingIndicacao.id),
+    );
     const suggested = suggestCommissionsForIndicacao(linkingIndicacao, commissions);
     const suggestedIds = new Set(suggested.map((commission) => String(commission.id)));
     const term = linkSearch.trim().toLowerCase();
@@ -348,7 +411,7 @@ export const Indicadores = () => {
     const filteredSuggested = term
       ? suggested.filter((commission) => String(commission.clientName || '').toLowerCase().includes(term))
       : suggested;
-    return [...filteredSuggested, ...rest];
+    return [...ownLinked, ...filteredSuggested, ...rest];
   }, [linkingIndicacao, commissions, linkSearch]);
 
   const selectedLinkCommission = useMemo(
@@ -370,21 +433,39 @@ export const Indicadores = () => {
     return getIndicadorCommissionTotals(selectedLinkCommission, { rates: linkRates });
   }, [selectedLinkCommission, linkRates]);
 
+  const linkGestorPreview = useMemo(() => {
+    if (!selectedLinkCommission) return null;
+    return getIndicadorCommissionTotals(selectedLinkCommission, { rates: readLinkGestorRates() });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedLinkCommission, linkGestor1, linkGestor2, linkGestor3]);
+
+  const crmPreview = useMemo(() => {
+    const credit = Number(String(crmCredito || '').replace(',', '.'));
+    if (!Number.isFinite(credit) || credit <= 0) return null;
+    const ind = linkRates;
+    const ges = readLinkGestorRates();
+    const sum = (r?: IndicadorRates) => (r ? r.p1_10 * 10 + r.p11_13 * 3 + r.p14_mais * 2 : 0);
+    return {
+      indicadorTotal: credit * (sum(ind) / 100) * 0.8,
+      gestorTotal: credit * (sum(ges) / 100) * 0.8,
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [crmCredito, linkRate1, linkRate2, linkRate3, linkGestor1, linkGestor2, linkGestor3]);
+
   const handleConfirmLink = async (commission: Commission) => {
     if (!linkingIndicacao) return;
-    const coefficient = undefined;
     setIsLinking(true);
     try {
-      await updateCommission(commission.id, {
+      await updateCommission(commission.db_id || commission.id, {
         indicacaoId: linkingIndicacao.id,
         indicadorAuthId: linkingIndicacao.indicadorId,
-        indicadorCoefficient: coefficient,
         indicadorRates: linkRates,
+        indicadorGestorRates: readLinkGestorRates(),
       });
       await updateIndicacao(linkingIndicacao.id, {
         commissionId: String(commission.id),
-        coeficienteAplicado: coefficient,
         indicadorRates: linkRates,
+        indicadorGestorRates: readLinkGestorRates(),
       });
       toast.success(`Venda de ${commission.clientName} vinculada a ${linkingIndicacao.nomeIndicado}!`);
       setLinkingIndicacao(null);
@@ -396,17 +477,78 @@ export const Indicadores = () => {
     }
   };
 
+  const handleCreateSaleFromCrm = async () => {
+    if (!linkingIndicacao) return;
+    const credit = Number(String(crmCredito || '').replace(',', '.'));
+    if (!Number.isFinite(credit) || credit <= 0) {
+      toast.error('Informe o valor do crédito vendido/proposto.');
+      return;
+    }
+    if (!crmConsultorId) {
+      toast.error('Selecione o consultor responsável pela venda.');
+      return;
+    }
+    if (!crmGrupo.trim() || !crmCota.trim() || !crmPv) {
+      toast.error('Preencha grupo, cota e PV da venda.');
+      return;
+    }
+
+    const member = memberByAuthId.get(linkingIndicacao.indicadorId);
+    const consultor = teamMembers.find((item) => (item.authUserId || item.id) === crmConsultorId);
+    const lead = getLeadForIndicacao(linkingIndicacao, crmLeads);
+    if (lead && lead.consultant_id !== crmConsultorId) {
+      await updateCrmLead(lead.id, { consultant_id: crmConsultorId });
+    }
+
+    const payload = buildCommissionFromLead({
+      indicacao: linkingIndicacao,
+      clienteNome: crmCliente.trim() || linkingIndicacao.nomeIndicado,
+      credito: credit,
+      dataVenda: crmDataVenda || new Date().toISOString().split('T')[0],
+      tipo: crmTipo,
+      grupo: crmGrupo.trim(),
+      cota: crmCota.trim(),
+      pv: crmPv,
+      consultorNome: consultor?.name || 'Não informado',
+      gestorNome: resolveMemberName(teamMembers, member?.indicadorResponsavelId) || undefined,
+      indicadorNome: member?.name || linkingIndicacao.indicadorNome || 'Indicador',
+      indRates: linkRates,
+      gestorRates: readLinkGestorRates(),
+    });
+
+    setIsLinking(true);
+    try {
+      await addCommission(payload);
+      await updateIndicacao(linkingIndicacao.id, {
+        commissionId: String(payload.id),
+        indicadorRates: linkRates,
+        indicadorGestorRates: readLinkGestorRates(),
+      });
+      toast.success('Venda registrada e vinculada à indicação!');
+      setLinkingIndicacao(null);
+      await loadIndicacoes();
+    } catch (error: any) {
+      toast.error(`Erro ao registrar a venda: ${error?.message || 'tente novamente'}`);
+    } finally {
+      setIsLinking(false);
+    }
+  };
+
   const handleUnlink = async (indicacao: Indicacao) => {
     if (!indicacao.commissionId) return;
     if (!window.confirm('Desvincular esta comissão da indicação? Os valores do indicador serão removidos.')) return;
     try {
-      await updateCommission(indicacao.commissionId, {
+      const linkedCommission = commissions.find(
+        (commission) => String(commission.id) === String(indicacao.commissionId),
+      );
+      await updateCommission(linkedCommission?.db_id || indicacao.commissionId, {
         indicacaoId: undefined,
         indicadorAuthId: undefined,
         indicadorCoefficient: undefined,
         indicadorRates: undefined,
+        indicadorGestorRates: undefined,
       });
-      await updateIndicacao(indicacao.id, { commissionId: undefined, coeficienteAplicado: undefined, indicadorRates: undefined });
+      await updateIndicacao(indicacao.id, { commissionId: undefined, coeficienteAplicado: undefined, indicadorRates: undefined, indicadorGestorRates: undefined });
       toast.success('Comissão desvinculada.');
       await loadIndicacoes();
     } catch {
@@ -449,6 +591,65 @@ export const Indicadores = () => {
           className="inline-flex items-center gap-2 rounded-xl bg-brand-600 px-5 py-3 text-sm font-black text-white shadow-lg shadow-brand-500/20 transition hover:bg-brand-700"
         >
           <Plus className="h-4 w-4" /> Novo Indicador
+        </button>
+      </div>
+
+      <div className="mb-5 flex w-fit flex-wrap gap-1 rounded-xl bg-gray-100 p-1 dark:bg-slate-800">
+        <button
+          onClick={() => setActiveTab('gestao')}
+          className={`rounded-lg px-4 py-2 text-sm font-bold transition ${activeTab === 'gestao' ? 'bg-white text-brand-600 shadow-sm dark:bg-slate-700 dark:text-brand-400' : 'text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200'}`}
+        >
+          Indicadores e Indicações
+        </button>
+        <button
+          onClick={() => setActiveTab('crm')}
+          className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-sm font-bold transition ${activeTab === 'crm' ? 'bg-white text-brand-600 shadow-sm dark:bg-slate-700 dark:text-brand-400' : 'text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200'}`}
+        >
+          <KanbanSquare className="h-4 w-4" /> CRM de Indicações
+        </button>
+      </div>
+
+      {activeTab === 'gestao' ? (
+      <>
+
+      <div className="mb-6 rounded-2xl border border-brand-200 bg-brand-50 p-5 dark:border-brand-900/50 dark:bg-brand-900/10">
+        <div className="mb-1 flex items-center gap-2">
+          <Percent className="h-5 w-5 text-brand-600 dark:text-brand-400" />
+          <h2 className="font-bold text-gray-900 dark:text-white">Comissão padrão do programa</h2>
+        </div>
+        <p className="mb-4 text-xs text-gray-500 dark:text-gray-400">
+          Percentuais por parcela (igual ao cadastro de venda), aplicados a todos os indicadores e sugeridos em cada venda.
+          Para mudar só de um indicador, use Editar no cadastro dele.
+        </p>
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          <div className="rounded-xl bg-white p-4 dark:bg-slate-800">
+            <p className="mb-2 text-xs font-black uppercase tracking-wide text-green-700 dark:text-green-300">Indicador (% do crédito)</p>
+            <div className="grid grid-cols-3 gap-2">
+              <div><label className="mb-1 block text-[11px] font-bold text-gray-400" htmlFor="def-ind-1">1ª–10ª</label><input id="def-ind-1" inputMode="decimal" value={defInd1} onChange={(e) => setDefInd1(e.target.value)} className={inputClass} placeholder="0,05" /></div>
+              <div><label className="mb-1 block text-[11px] font-bold text-gray-400" htmlFor="def-ind-2">11ª–13ª</label><input id="def-ind-2" inputMode="decimal" value={defInd2} onChange={(e) => setDefInd2(e.target.value)} className={inputClass} placeholder="0,08" /></div>
+              <div><label className="mb-1 block text-[11px] font-bold text-gray-400" htmlFor="def-ind-3">14ª+</label><input id="def-ind-3" inputMode="decimal" value={defInd3} onChange={(e) => setDefInd3(e.target.value)} className={inputClass} placeholder="0,1" /></div>
+            </div>
+          </div>
+          <div className="rounded-xl bg-white p-4 dark:bg-slate-800">
+            <p className="mb-2 text-xs font-black uppercase tracking-wide text-amber-700 dark:text-amber-300">Gestor (% do crédito)</p>
+            <div className="grid grid-cols-3 gap-2">
+              <div><label className="mb-1 block text-[11px] font-bold text-gray-400" htmlFor="def-ges-1">1ª–10ª</label><input id="def-ges-1" inputMode="decimal" value={defGes1} onChange={(e) => setDefGes1(e.target.value)} className={inputClass} placeholder="Ex.: 0,03" /></div>
+              <div><label className="mb-1 block text-[11px] font-bold text-gray-400" htmlFor="def-ges-2">11ª–13ª</label><input id="def-ges-2" inputMode="decimal" value={defGes2} onChange={(e) => setDefGes2(e.target.value)} className={inputClass} placeholder="Ex.: 0,06" /></div>
+              <div><label className="mb-1 block text-[11px] font-bold text-gray-400" htmlFor="def-ges-3">14ª+</label><input id="def-ges-3" inputMode="decimal" value={defGes3} onChange={(e) => setDefGes3(e.target.value)} className={inputClass} placeholder="Ex.: 0,1" /></div>
+            </div>
+          </div>
+        </div>
+        <button
+          onClick={() => {
+            updateIndicadorDefaultCommission({
+              indicadorRates: { p1_10: parseCoefficient(defInd1), p11_13: parseCoefficient(defInd2), p14_mais: parseCoefficient(defInd3) },
+              gestorRates: { p1_10: parseCoefficient(defGes1), p11_13: parseCoefficient(defGes2), p14_mais: parseCoefficient(defGes3) },
+            });
+            toast.success('Comissão padrão do programa salva!');
+          }}
+          className="mt-4 inline-flex items-center gap-2 rounded-xl bg-brand-600 px-5 py-2.5 text-sm font-black text-white transition hover:bg-brand-700"
+        >
+          <Percent className="h-4 w-4" /> Salvar comissão padrão
         </button>
       </div>
 
@@ -709,6 +910,11 @@ export const Indicadores = () => {
         </div>
       </div>
 
+      </>
+      ) : (
+        <IndicadoresCrm indicacoes={indicacoes} onReloadIndicacoes={loadIndicacoes} onLinkSale={openLinkModal} />
+      )}
+
       {isIndicadorModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={() => setIsIndicadorModalOpen(false)}>
           <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-5 shadow-xl dark:bg-slate-800" onClick={(event) => event.stopPropagation()}>
@@ -793,7 +999,20 @@ export const Indicadores = () => {
                       <input id="ind-coef-3" inputMode="decimal" value={formRate3} onChange={(e) => setFormRate3(e.target.value)} className={inputClass} placeholder="Ex.: 0,1" />
                     </div>
                   </div>
-                  <p className="mt-1 text-[11px] text-gray-400">Igual ao cadastro de venda: % do crédito por parcela (líquido de 20%), padrão deste indicador.</p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const d = indicadorDefaultCommission?.indicadorRates;
+                      setFormRate1(d?.p1_10 ? String(d.p1_10) : '');
+                      setFormRate2(d?.p11_13 ? String(d.p11_13) : '');
+                      setFormRate3(d?.p14_mais ? String(d.p14_mais) : '');
+                      toast.success('Coeficientes restaurados para o padrão global.');
+                    }}
+                    className="mt-2 rounded-lg border border-brand-200 bg-brand-50 px-3 py-1.5 text-xs font-bold text-brand-700 transition hover:bg-brand-100 dark:border-brand-900/50 dark:bg-brand-900/20 dark:text-brand-300"
+                  >
+                    Restaurar padrão global
+                  </button>
+                  <p className="mt-1 text-[11px] text-gray-400">Igual ao cadastro de venda: % do crédito por parcela (líquido de 20%). Estes são só deste indicador.</p>
                 </div>
               </div>
 
@@ -852,92 +1071,235 @@ export const Indicadores = () => {
               </button>
             </div>
 
-            <div className="border-b border-gray-100 px-5 py-3 dark:border-slate-700">
-              <div className="relative mb-3">
-                <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
-                <input
-                  type="text"
-                  value={linkSearch}
-                  onChange={(event) => setLinkSearch(event.target.value)}
-                  placeholder="Buscar comissão pelo cliente..."
-                  className="w-full rounded-lg border border-gray-300 bg-white py-2 pl-10 pr-3 text-sm text-gray-900 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500 dark:border-slate-600 dark:bg-slate-700 dark:text-white"
-                />
-              </div>
-              <div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-xs font-bold text-gray-500 dark:text-gray-400">Coeficientes desta venda (% do crédito por parcela):</span>
-                  <label className="text-xs font-semibold text-gray-500 dark:text-gray-400" htmlFor="link-coef-1">1ª–10ª</label>
-                  <input id="link-coef-1" inputMode="decimal" value={linkRate1} onChange={(e) => setLinkRate1(e.target.value)} className="w-24 rounded-lg border border-gray-300 bg-white px-2.5 py-1.5 text-sm font-bold text-gray-900 focus:border-brand-500 focus:outline-none dark:border-slate-600 dark:bg-slate-700 dark:text-white" placeholder="0,05" />
-                  <label className="text-xs font-semibold text-gray-500 dark:text-gray-400" htmlFor="link-coef-2">11ª–13ª</label>
-                  <input id="link-coef-2" inputMode="decimal" value={linkRate2} onChange={(e) => setLinkRate2(e.target.value)} className="w-24 rounded-lg border border-gray-300 bg-white px-2.5 py-1.5 text-sm font-bold text-gray-900 focus:border-brand-500 focus:outline-none dark:border-slate-600 dark:bg-slate-700 dark:text-white" placeholder="0,08" />
-                  <label className="text-xs font-semibold text-gray-500 dark:text-gray-400" htmlFor="link-coef-3">14ª+</label>
-                  <input id="link-coef-3" inputMode="decimal" value={linkRate3} onChange={(e) => setLinkRate3(e.target.value)} className="w-24 rounded-lg border border-gray-300 bg-white px-2.5 py-1.5 text-sm font-bold text-gray-900 focus:border-brand-500 focus:outline-none dark:border-slate-600 dark:bg-slate-700 dark:text-white" placeholder="0,1" />
+            <div className="flex gap-1 border-b border-gray-100 px-5 pt-3 dark:border-slate-700">
+              <button
+                onClick={() => setLinkMode('crm')}
+                className={`rounded-t-lg px-3 py-2 text-xs font-black uppercase tracking-wide transition ${linkMode === 'crm' ? 'bg-brand-50 text-brand-700 dark:bg-brand-900/30 dark:text-brand-300' : 'text-gray-400 hover:text-gray-600 dark:hover:text-gray-300'}`}
+              >
+                Registrar venda do CRM
+              </button>
+              <button
+                onClick={() => setLinkMode('existente')}
+                className={`rounded-t-lg px-3 py-2 text-xs font-black uppercase tracking-wide transition ${linkMode === 'existente' ? 'bg-brand-50 text-brand-700 dark:bg-brand-900/30 dark:text-brand-300' : 'text-gray-400 hover:text-gray-600 dark:hover:text-gray-300'}`}
+              >
+                Vincular comissão existente
+              </button>
+            </div>
+
+            {linkMode === 'existente' ? (
+              <>
+                <div className="border-b border-gray-100 px-5 py-3 dark:border-slate-700">
+                  <div className="relative mb-3">
+                    <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+                    <input
+                      type="text"
+                      value={linkSearch}
+                      onChange={(event) => setLinkSearch(event.target.value)}
+                      placeholder="Buscar comissão pelo cliente..."
+                      className="w-full rounded-lg border border-gray-300 bg-white py-2 pl-10 pr-3 text-sm text-gray-900 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500 dark:border-slate-600 dark:bg-slate-700 dark:text-white"
+                    />
+                  </div>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div className="rounded-xl bg-green-50 p-3 dark:bg-green-900/20">
+                      <p className="mb-2 text-[11px] font-black uppercase tracking-wide text-green-700 dark:text-green-300">Indicador (% do crédito/parcela)</p>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <label className="text-xs font-semibold text-gray-500 dark:text-gray-400" htmlFor="link-coef-1">1ª–10ª</label>
+                        <input id="link-coef-1" inputMode="decimal" value={linkRate1} onChange={(e) => setLinkRate1(e.target.value)} className="w-20 rounded-lg border border-gray-300 bg-white px-2 py-1.5 text-sm font-bold text-gray-900 focus:border-brand-500 focus:outline-none dark:border-slate-600 dark:bg-slate-700 dark:text-white" placeholder="0,05" />
+                        <label className="text-xs font-semibold text-gray-500 dark:text-gray-400" htmlFor="link-coef-2">11ª–13ª</label>
+                        <input id="link-coef-2" inputMode="decimal" value={linkRate2} onChange={(e) => setLinkRate2(e.target.value)} className="w-20 rounded-lg border border-gray-300 bg-white px-2 py-1.5 text-sm font-bold text-gray-900 focus:border-brand-500 focus:outline-none dark:border-slate-600 dark:bg-slate-700 dark:text-white" placeholder="0,08" />
+                        <label className="text-xs font-semibold text-gray-500 dark:text-gray-400" htmlFor="link-coef-3">14ª+</label>
+                        <input id="link-coef-3" inputMode="decimal" value={linkRate3} onChange={(e) => setLinkRate3(e.target.value)} className="w-20 rounded-lg border border-gray-300 bg-white px-2 py-1.5 text-sm font-bold text-gray-900 focus:border-brand-500 focus:outline-none dark:border-slate-600 dark:bg-slate-700 dark:text-white" placeholder="0,1" />
+                      </div>
+                    </div>
+                    <div className="rounded-xl bg-amber-50 p-3 dark:bg-amber-900/20">
+                      <p className="mb-2 text-[11px] font-black uppercase tracking-wide text-amber-700 dark:text-amber-300">Gestor (% do crédito/parcela)</p>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <label className="text-xs font-semibold text-gray-500 dark:text-gray-400" htmlFor="link-ges-1">1ª–10ª</label>
+                        <input id="link-ges-1" inputMode="decimal" value={linkGestor1} onChange={(e) => setLinkGestor1(e.target.value)} className="w-20 rounded-lg border border-gray-300 bg-white px-2 py-1.5 text-sm font-bold text-gray-900 focus:border-brand-500 focus:outline-none dark:border-slate-600 dark:bg-slate-700 dark:text-white" placeholder="0,03" />
+                        <label className="text-xs font-semibold text-gray-500 dark:text-gray-400" htmlFor="link-ges-2">11ª–13ª</label>
+                        <input id="link-ges-2" inputMode="decimal" value={linkGestor2} onChange={(e) => setLinkGestor2(e.target.value)} className="w-20 rounded-lg border border-gray-300 bg-white px-2 py-1.5 text-sm font-bold text-gray-900 focus:border-brand-500 focus:outline-none dark:border-slate-600 dark:bg-slate-700 dark:text-white" placeholder="0,06" />
+                        <label className="text-xs font-semibold text-gray-500 dark:text-gray-400" htmlFor="link-ges-3">14ª+</label>
+                        <input id="link-ges-3" inputMode="decimal" value={linkGestor3} onChange={(e) => setLinkGestor3(e.target.value)} className="w-20 rounded-lg border border-gray-300 bg-white px-2 py-1.5 text-sm font-bold text-gray-900 focus:border-brand-500 focus:outline-none dark:border-slate-600 dark:bg-slate-700 dark:text-white" placeholder="0,1" />
+                      </div>
+                    </div>
+                  </div>
+                  {selectedLinkCommission && linkPreview && (
+                    <p className="mt-2 text-xs font-semibold text-gray-600 dark:text-gray-300">
+                      Indicador recebe <strong className="text-green-700 dark:text-green-300">{formatCurrency(linkPreview.total)}</strong>
+                      {linkGestorPreview && <> • Gestor fica <strong className="text-amber-700 dark:text-amber-300">{formatCurrency(linkGestorPreview.total)}</strong></>}
+                      {' '}nesta venda (comissão total da operação: {formatCurrency(Number(selectedLinkCommission.netValue) || 0)})
+                    </p>
+                  )}
                 </div>
-                {selectedLinkCommission && linkPreview && (
-                  <p className="mt-2 text-xs font-semibold text-green-700 dark:text-green-300">
-                    Indicador recebe {formatCurrency(linkPreview.total)} no total ({formatCurrency(linkPreview.perInstallment)} na 1ª parcela)
+
+                <div className="min-h-0 flex-1 overflow-y-auto p-3">
+                  {linkCandidates.length === 0 ? (
+                    <p className="py-8 text-center text-sm text-gray-400">Nenhuma comissão sem vínculo encontrada.</p>
+                  ) : (
+                    <div className="space-y-2">
+                      {linkCandidates.map((commission) => {
+                        const isSuggested = suggestCommissionsForIndicacao(linkingIndicacao, commissions).some(
+                          (item) => String(item.id) === String(commission.id),
+                        );
+                        const isOwnLinked = commission.indicacaoId && String(commission.indicacaoId) === String(linkingIndicacao.id);
+                        const isSelected = selectedCommissionId === String(commission.id);
+                        return (
+                          <button
+                            key={commission.id}
+                            onClick={() => setSelectedCommissionId(String(commission.id))}
+                            className={`flex w-full items-center justify-between gap-3 rounded-xl border px-4 py-3 text-left transition ${
+                              isSelected
+                                ? 'border-brand-500 bg-brand-50 dark:bg-brand-900/20'
+                                : 'border-gray-200 bg-white hover:border-brand-300 dark:border-slate-700 dark:bg-slate-800'
+                            }`}
+                          >
+                            <span className="min-w-0">
+                              <span className="flex flex-wrap items-center gap-2">
+                                <strong className="text-sm text-gray-900 dark:text-white">{commission.clientName}</strong>
+                                {isOwnLinked ? (
+                                  <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-700 dark:bg-amber-900/40 dark:text-amber-300">
+                                    Já vinculada a esta indicação
+                                  </span>
+                                ) : isSuggested && (
+                                  <span className="rounded-full bg-green-100 px-2 py-0.5 text-[10px] font-bold text-green-700 dark:bg-green-900/40 dark:text-green-300">
+                                    Sugestão pelo nome
+                                  </span>
+                                )}
+                              </span>
+                              <span className="block text-xs text-gray-400">
+                                {formatDateBR(commission.date)} • {commission.type} {commission.group}/{commission.quota} • consultor: {commission.consultant || '—'}
+                              </span>
+                            </span>
+                            <strong className="flex-shrink-0 text-sm text-gray-900 dark:text-white">{formatCurrency(Number(commission.value) || 0)}</strong>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </>
+            ) : (
+              <div className="min-h-0 flex-1 overflow-y-auto p-5">
+                {getLeadForIndicacao(linkingIndicacao, crmLeads) ? (
+                  <div className="space-y-4">
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div>
+                        <label className={labelClass} htmlFor="crm-cliente">Cliente</label>
+                        <input id="crm-cliente" value={crmCliente} onChange={(e) => setCrmCliente(e.target.value)} className={inputClass} />
+                      </div>
+                      <div>
+                        <label className={labelClass} htmlFor="crm-credito">Crédito vendido (R$) *</label>
+                        <input id="crm-credito" inputMode="decimal" value={crmCredito} onChange={(e) => setCrmCredito(e.target.value)} className={inputClass} placeholder="Ex.: 800000" />
+                      </div>
+                      <div>
+                        <label className={labelClass} htmlFor="crm-data">Data da venda</label>
+                        <input id="crm-data" type="date" value={crmDataVenda} onChange={(e) => setCrmDataVenda(e.target.value)} className={inputClass} />
+                      </div>
+                      <div>
+                        <label className={labelClass} htmlFor="crm-tipo">Tipo</label>
+                        <select id="crm-tipo" value={crmTipo} onChange={(e) => setCrmTipo(e.target.value as 'Imóvel' | 'Veículo')} className={inputClass}>
+                          <option value="Imóvel">Imóvel</option>
+                          <option value="Veículo">Veículo</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className={labelClass} htmlFor="crm-grupo">Grupo *</label>
+                        <input id="crm-grupo" value={crmGrupo} onChange={(e) => setCrmGrupo(e.target.value)} className={inputClass} placeholder="Ex.: 1234" />
+                      </div>
+                      <div>
+                        <label className={labelClass} htmlFor="crm-cota">Cota *</label>
+                        <input id="crm-cota" value={crmCota} onChange={(e) => setCrmCota(e.target.value)} className={inputClass} placeholder="Ex.: 0001" />
+                      </div>
+                      <div>
+                        <label className={labelClass} htmlFor="crm-pv">PV *</label>
+                        <select id="crm-pv" value={crmPv} onChange={(e) => setCrmPv(e.target.value)} className={inputClass}>
+                          <option value="">Selecionar PV</option>
+                          {pvs.map((pv) => (
+                            <option key={pv} value={pv}>{pv}</option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className={labelClass} htmlFor="crm-consultor">Consultor *</label>
+                        <select id="crm-consultor" value={crmConsultorId} onChange={(e) => setCrmConsultorId(e.target.value)} className={inputClass}>
+                          <option value="">Selecionar consultor</option>
+                          {consultores.map((consultor) => (
+                            <option key={consultor.id} value={consultor.authUserId || ''}>
+                              {consultor.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div className="rounded-xl bg-green-50 p-3 dark:bg-green-900/20">
+                        <p className="mb-2 text-[11px] font-black uppercase tracking-wide text-green-700 dark:text-green-300">Indicador (%/parcela)</p>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <label className="text-xs font-semibold text-gray-500 dark:text-gray-400" htmlFor="crm-ind-1">1ª–10ª</label>
+                          <input id="crm-ind-1" inputMode="decimal" value={linkRate1} onChange={(e) => setLinkRate1(e.target.value)} className="w-20 rounded-lg border border-gray-300 bg-white px-2 py-1.5 text-sm font-bold text-gray-900 focus:border-brand-500 focus:outline-none dark:border-slate-600 dark:bg-slate-700 dark:text-white" placeholder="0,05" />
+                          <label className="text-xs font-semibold text-gray-500 dark:text-gray-400" htmlFor="crm-ind-2">11ª–13ª</label>
+                          <input id="crm-ind-2" inputMode="decimal" value={linkRate2} onChange={(e) => setLinkRate2(e.target.value)} className="w-20 rounded-lg border border-gray-300 bg-white px-2 py-1.5 text-sm font-bold text-gray-900 focus:border-brand-500 focus:outline-none dark:border-slate-600 dark:bg-slate-700 dark:text-white" placeholder="0,08" />
+                          <label className="text-xs font-semibold text-gray-500 dark:text-gray-400" htmlFor="crm-ind-3">14ª+</label>
+                          <input id="crm-ind-3" inputMode="decimal" value={linkRate3} onChange={(e) => setLinkRate3(e.target.value)} className="w-20 rounded-lg border border-gray-300 bg-white px-2 py-1.5 text-sm font-bold text-gray-900 focus:border-brand-500 focus:outline-none dark:border-slate-600 dark:bg-slate-700 dark:text-white" placeholder="0,1" />
+                        </div>
+                      </div>
+                      <div className="rounded-xl bg-amber-50 p-3 dark:bg-amber-900/20">
+                        <p className="mb-2 text-[11px] font-black uppercase tracking-wide text-amber-700 dark:text-amber-300">Gestor (%/parcela)</p>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <label className="text-xs font-semibold text-gray-500 dark:text-gray-400" htmlFor="crm-ges-1">1ª–10ª</label>
+                          <input id="crm-ges-1" inputMode="decimal" value={linkGestor1} onChange={(e) => setLinkGestor1(e.target.value)} className="w-20 rounded-lg border border-gray-300 bg-white px-2 py-1.5 text-sm font-bold text-gray-900 focus:border-brand-500 focus:outline-none dark:border-slate-600 dark:bg-slate-700 dark:text-white" placeholder="0,03" />
+                          <label className="text-xs font-semibold text-gray-500 dark:text-gray-400" htmlFor="crm-ges-2">11ª–13ª</label>
+                          <input id="crm-ges-2" inputMode="decimal" value={linkGestor2} onChange={(e) => setLinkGestor2(e.target.value)} className="w-20 rounded-lg border border-gray-300 bg-white px-2 py-1.5 text-sm font-bold text-gray-900 focus:border-brand-500 focus:outline-none dark:border-slate-600 dark:bg-slate-700 dark:text-white" placeholder="0,06" />
+                          <label className="text-xs font-semibold text-gray-500 dark:text-gray-400" htmlFor="crm-ges-3">14ª+</label>
+                          <input id="crm-ges-3" inputMode="decimal" value={linkGestor3} onChange={(e) => setLinkGestor3(e.target.value)} className="w-20 rounded-lg border border-gray-300 bg-white px-2 py-1.5 text-sm font-bold text-gray-900 focus:border-brand-500 focus:outline-none dark:border-slate-600 dark:bg-slate-700 dark:text-white" placeholder="0,1" />
+                        </div>
+                      </div>
+                    </div>
+
+                    {crmPreview && (
+                      <p className="rounded-xl bg-gray-50 px-4 py-3 text-sm font-semibold text-gray-700 dark:bg-slate-900/50 dark:text-gray-200">
+                        Indicador recebe <strong className="text-green-700 dark:text-green-300">{formatCurrency(crmPreview.indicadorTotal)}</strong>
+                        {' '}• Gestor fica <strong className="text-amber-700 dark:text-amber-300">{formatCurrency(crmPreview.gestorTotal)}</strong> nesta venda
+                      </p>
+                    )}
+                  </div>
+                ) : (
+                  <p className="py-8 text-center text-sm text-gray-400">
+                    Esta indicação ainda não tem lead no CRM. Sincronize pela aba <strong>CRM de Indicações</strong> e tente de novo.
                   </p>
                 )}
               </div>
-            </div>
-
-            <div className="min-h-0 flex-1 overflow-y-auto p-3">
-              {linkCandidates.length === 0 ? (
-                <p className="py-8 text-center text-sm text-gray-400">Nenhuma comissão sem vínculo encontrada.</p>
-              ) : (
-                <div className="space-y-2">
-                  {linkCandidates.map((commission) => {
-                    const isSuggested = suggestCommissionsForIndicacao(linkingIndicacao, commissions).some(
-                      (item) => String(item.id) === String(commission.id),
-                    );
-                    const isSelected = selectedCommissionId === String(commission.id);
-                    return (
-                      <button
-                        key={commission.id}
-                        onClick={() => setSelectedCommissionId(String(commission.id))}
-                        className={`flex w-full items-center justify-between gap-3 rounded-xl border px-4 py-3 text-left transition ${
-                          isSelected
-                            ? 'border-brand-500 bg-brand-50 dark:bg-brand-900/20'
-                            : 'border-gray-200 bg-white hover:border-brand-300 dark:border-slate-700 dark:bg-slate-800'
-                        }`}
-                      >
-                        <span className="min-w-0">
-                          <span className="flex flex-wrap items-center gap-2">
-                            <strong className="text-sm text-gray-900 dark:text-white">{commission.clientName}</strong>
-                            {isSuggested && (
-                              <span className="rounded-full bg-green-100 px-2 py-0.5 text-[10px] font-bold text-green-700 dark:bg-green-900/40 dark:text-green-300">
-                                Sugestão pelo nome
-                              </span>
-                            )}
-                          </span>
-                          <span className="block text-xs text-gray-400">
-                            {formatDateBR(commission.date)} • {commission.type} {commission.group}/{commission.quota} • consultor: {commission.consultant}
-                          </span>
-                        </span>
-                        <strong className="flex-shrink-0 text-sm text-gray-900 dark:text-white">{formatCurrency(Number(commission.value) || 0)}</strong>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
+            )}
 
             <div className="flex gap-2 border-t border-gray-100 px-5 py-4 dark:border-slate-700">
               <button onClick={() => setLinkingIndicacao(null)} className="flex-1 rounded-xl border border-gray-300 px-4 py-2.5 text-sm font-bold text-gray-700 transition hover:bg-gray-50 dark:border-slate-600 dark:text-gray-200 dark:hover:bg-slate-700">
                 Cancelar
               </button>
-              <button
-                onClick={() => selectedLinkCommission && handleConfirmLink(selectedLinkCommission)}
-                disabled={!selectedLinkCommission || isLinking}
-                className="inline-flex flex-[2] items-center justify-center gap-2 rounded-xl bg-brand-600 px-4 py-2.5 text-sm font-black text-white transition hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {isLinking ? <Loader2 className="h-4 w-4 animate-spin" /> : <Link2 className="h-4 w-4" />}
-                Confirmar vínculo
-              </button>
+              {linkMode === 'crm' ? (
+                <button
+                  onClick={() => void handleCreateSaleFromCrm()}
+                  disabled={isLinking || !getLeadForIndicacao(linkingIndicacao, crmLeads)}
+                  className="inline-flex flex-[2] items-center justify-center gap-2 rounded-xl bg-brand-600 px-4 py-2.5 text-sm font-black text-white transition hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {isLinking ? <Loader2 className="h-4 w-4 animate-spin" /> : <Link2 className="h-4 w-4" />}
+                  Registrar venda e vincular
+                </button>
+              ) : (
+                <button
+                  onClick={() => selectedLinkCommission && handleConfirmLink(selectedLinkCommission)}
+                  disabled={!selectedLinkCommission || isLinking}
+                  className="inline-flex flex-[2] items-center justify-center gap-2 rounded-xl bg-brand-600 px-4 py-2.5 text-sm font-black text-white transition hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {isLinking ? <Loader2 className="h-4 w-4 animate-spin" /> : <Link2 className="h-4 w-4" />}
+                  Confirmar vínculo
+                </button>
+              )}
             </div>
           </div>
         </div>
       )}
+
     </div>
   );
 };
