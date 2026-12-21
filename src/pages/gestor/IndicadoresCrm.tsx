@@ -4,8 +4,11 @@ import { KanbanSquare, Link2, Loader2, RefreshCw } from 'lucide-react';
 
 import { useApp } from '@/context/AppContext';
 import {
+  createIndicacoesPipelineWithDefaults,
+  DEFAULT_INDICACOES_STAGES,
   deriveIndicacaoStatus,
   ensureIndicacaoLead,
+  getIndicacoesPipeline,
   getLeadForIndicacao,
   getStageForLead,
   resolveMemberName,
@@ -30,16 +33,14 @@ interface IndicadoresCrmProps {
  * Arrastar o card ou usar o seletor de etapa move a indicação no pipeline.
  */
 export const IndicadoresCrm: React.FC<IndicadoresCrmProps> = ({ indicacoes, onReloadIndicacoes, onLinkSale }) => {
-  const { crmPipelines, crmStages, crmLeads, teamMembers, addCrmLead, updateCrmLead } = useApp();
+  const { crmPipelines, crmStages, crmLeads, teamMembers, addCrmLead, updateCrmLead, addCrmPipeline, addCrmStage } = useApp();
   const [isSyncing, setIsSyncing] = useState(false);
   const [dragOverStageId, setDragOverStageId] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
   const syncAttemptedRef = useRef(false);
 
-  const activePipeline = useMemo(
-    () => crmPipelines.find((pipeline) => pipeline.is_active) || crmPipelines[0],
-    [crmPipelines],
-  );
+  // Pipeline própria das indicações (configurada na aba Indicadores).
+  const activePipeline = useMemo(() => getIndicacoesPipeline(crmPipelines), [crmPipelines]);
 
   const pipelineStages = useMemo(() => {
     if (!activePipeline) return [];
@@ -233,14 +234,47 @@ export const IndicadoresCrm: React.FC<IndicadoresCrmProps> = ({ indicacoes, onRe
     );
   };
 
+  const handleCreatePipeline = async () => {
+    try {
+      if (activePipeline) {
+        for (const [index, stage] of DEFAULT_INDICACOES_STAGES.entries()) {
+          await addCrmStage({
+            pipeline_id: activePipeline.id,
+            name: stage.name,
+            order_index: index,
+            is_active: true,
+            is_won: stage.is_won,
+            is_lost: stage.is_lost,
+            is_no_show: stage.is_no_show,
+          });
+        }
+        toast.success('Etapas padrão criadas no CRM de Indicações!');
+      } else {
+        await createIndicacoesPipelineWithDefaults(addCrmPipeline, addCrmStage);
+        toast.success('Pipeline de Indicações criada com as etapas padrão!');
+      }
+      await onReloadIndicacoes();
+    } catch {
+      toast.error('Erro ao criar o pipeline de indicações.');
+    }
+  };
+
   if (!activePipeline || pipelineStages.length === 0) {
     return (
       <div className="rounded-2xl border border-dashed border-gray-300 bg-white p-10 text-center dark:border-slate-600 dark:bg-slate-800">
         <KanbanSquare className="mx-auto mb-3 h-10 w-10 text-gray-300" />
-        <p className="font-bold text-gray-700 dark:text-gray-200">Nenhuma pipeline de CRM configurada</p>
-        <p className="mt-1 text-sm text-gray-400">
-          Configure pipelines/etapas em CRM (área do consultor) para as indicações entrarem no kanban.
+        <p className="font-bold text-gray-700 dark:text-gray-200">Pipeline de Indicações ainda não criada</p>
+        <p className="mx-auto mt-1 max-w-md text-sm text-gray-400">
+          Crie a pipeline própria das indicações com as etapas padrão (começando em “Novas Indicações”).
+          Você pode renomear, adicionar e reordenar depois, na própria aba Indicadores.
         </p>
+        <button
+          onClick={() => void handleCreatePipeline()}
+          className="mt-4 inline-flex items-center gap-2 rounded-xl bg-brand-600 px-5 py-2.5 text-sm font-black text-white transition hover:bg-brand-700"
+        >
+          <KanbanSquare className="h-4 w-4" />
+          Criar pipeline de Indicações
+        </button>
       </div>
     );
   }

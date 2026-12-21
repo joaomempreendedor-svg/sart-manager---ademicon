@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
 import {
+  ArrowDown,
+  ArrowUp,
   Ban,
   KanbanSquare,
   Percent,
@@ -10,6 +12,7 @@ import {
   Link2,
   Loader2,
   Pencil,
+  Trash2,
   Plus,
   Power,
   Search,
@@ -37,9 +40,12 @@ import {
   suggestCommissionsForIndicacao,
   updateIndicacao,
   buildCommissionFromLead,
+  createIndicacoesPipelineWithDefaults,
+  getIndicacoesPipeline,
 } from '@/lib/indicacoes';
 import { IndicadoresCrm } from '@/pages/gestor/IndicadoresCrm';
-import { Commission, Indicacao, IndicadorRates, TeamMember } from '@/types';
+import StageModal from '@/components/crm/StageModal';
+import { Commission, CrmStage, Indicacao, IndicadorRates, TeamMember } from '@/types';
 
 const formatCurrency = (value: number) =>
   (Number.isFinite(value) ? value : 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -60,7 +66,7 @@ const inputClass =
 const labelClass = 'mb-1 block text-xs font-bold uppercase text-gray-500 dark:text-gray-400';
 
 export const Indicadores = () => {
-  const { updateTeamMember, createIndicador, teamMembers, commissions, updateCommission, addCommission, crmLeads, crmStages, crmPipelines, updateCrmLead, pvs, indicadorDefaultCommission, updateIndicadorDefaultCommission } = useApp();
+  const { updateTeamMember, createIndicador, teamMembers, commissions, updateCommission, addCommission, crmLeads, crmStages, crmPipelines, updateCrmLead, pvs, indicadorDefaultCommission, updateIndicadorDefaultCommission, addCrmPipeline, addCrmStage, updateCrmStage, deleteCrmStage, updateCrmStageOrder } = useApp();
   const { resetConsultantPasswordViaEdge } = useAuth();
 
   const [indicacoes, setIndicacoes] = useState<Indicacao[]>([]);
@@ -101,6 +107,8 @@ export const Indicadores = () => {
   const [linkGestor2, setLinkGestor2] = useState('');
   const [linkGestor3, setLinkGestor3] = useState('');
   const [linkMode, setLinkMode] = useState<'existente' | 'crm'>('crm');
+  const [isStageModalOpen, setIsStageModalOpen] = useState(false);
+  const [editingStage, setEditingStage] = useState<CrmStage | null>(null);
   const [crmCliente, setCrmCliente] = useState('');
   const [crmCredito, setCrmCredito] = useState('');
   const [crmDataVenda, setCrmDataVenda] = useState('');
@@ -242,6 +250,45 @@ export const Indicadores = () => {
     () => buildIndicadorRanking(indicadores, indicacoes, commissions, 'current'),
     [indicadores, indicacoes, commissions],
   );
+
+  const indPipeline = useMemo(() => getIndicacoesPipeline(crmPipelines), [crmPipelines]);
+  const indStages = useMemo(() => {
+    if (!indPipeline) return [] as CrmStage[];
+    return crmStages
+      .filter((stage) => stage.pipeline_id === indPipeline.id)
+      .sort((a, b) => a.order_index - b.order_index);
+  }, [indPipeline, crmStages]);
+
+  const handleCreateIndPipeline = async () => {
+    try {
+      await createIndicacoesPipelineWithDefaults(addCrmPipeline, addCrmStage);
+      toast.success('Pipeline de Indicações criada! A primeira coluna é “Novas Indicações”.');
+    } catch {
+      toast.error('Erro ao criar o pipeline de indicações.');
+    }
+  };
+
+  const handleMoveIndStage = async (index: number, direction: 'up' | 'down') => {
+    const targetIndex = direction === 'up' ? index - 1 : index + 1;
+    if (targetIndex < 0 || targetIndex >= indStages.length) return;
+    const next = [...indStages];
+    [next[index], next[targetIndex]] = [next[targetIndex], next[index]];
+    try {
+      await updateCrmStageOrder(next);
+    } catch {
+      toast.error('Erro ao reordenar a etapa.');
+    }
+  };
+
+  const handleDeleteIndStage = async (stage: CrmStage) => {
+    if (!window.confirm(`Excluir a etapa "${stage.name}"? As indicações nela ficarão sem etapa definida.`)) return;
+    try {
+      await deleteCrmStage(stage.id);
+      toast.success('Etapa excluída.');
+    } catch {
+      toast.error('Erro ao excluir a etapa.');
+    }
+  };
 
   const readFormRates = () => {
     const rates = {
@@ -653,6 +700,69 @@ export const Indicadores = () => {
         </button>
       </div>
 
+      <div className="mb-6 rounded-2xl border border-gray-200 bg-white p-5 dark:border-slate-700 dark:bg-slate-800">
+        <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+          <h2 className="flex items-center gap-2 font-bold text-gray-900 dark:text-white">
+            <KanbanSquare className="h-5 w-5 text-brand-500" /> Pipeline de Indicações
+          </h2>
+          {indPipeline ? (
+            <button
+              onClick={() => { setEditingStage(null); setIsStageModalOpen(true); }}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-brand-600 px-4 py-2 text-sm font-black text-white transition hover:bg-brand-700"
+            >
+              <Plus className="h-4 w-4" /> Nova etapa
+            </button>
+          ) : (
+            <button
+              onClick={() => void handleCreateIndPipeline()}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-brand-600 px-4 py-2 text-sm font-black text-white transition hover:bg-brand-700"
+            >
+              <KanbanSquare className="h-4 w-4" /> Criar pipeline de Indicações
+            </button>
+          )}
+        </div>
+        <p className="mb-4 text-xs text-gray-500 dark:text-gray-400">
+          {indPipeline
+            ? <>Pipeline <strong>{indPipeline.name}</strong> — estas são as colunas do CRM de Indicações. Toda indicação nova entra na primeira coluna (<strong>Novas Indicações</strong>). Renomeie, reordene, ative/desative e marque Ganha/Perdida/No-Show.</>
+            : 'Ainda não há pipeline própria das indicações. Crie com as etapas padrão ou configure depois.'}
+        </p>
+        {indPipeline && (
+          <ul className="divide-y divide-gray-100 rounded-xl border border-gray-200 dark:divide-slate-700 dark:border-slate-700">
+            {indStages.map((stage, index) => (
+              <li key={stage.id} className={`flex flex-wrap items-center justify-between gap-2 px-4 py-3 ${!stage.is_active ? 'opacity-50' : ''}`}>
+                <div className="flex items-center gap-2">
+                  <span className="flex h-6 w-6 items-center justify-center rounded-full bg-gray-100 text-[11px] font-black text-gray-500 dark:bg-slate-700 dark:text-gray-300">{index + 1}</span>
+                  <div>
+                    <p className="font-bold text-gray-900 dark:text-white">{stage.name}</p>
+                    <div className="flex gap-2 text-[11px] font-bold">
+                      {stage.is_won && <span className="text-green-600">Ganha</span>}
+                      {stage.is_lost && <span className="text-red-600">Perdida</span>}
+                      {stage.is_no_show && <span className="text-rose-600">No-Show</span>}
+                    </div>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1">
+                  <button onClick={() => void handleMoveIndStage(index, 'up')} disabled={index === 0} title="Mover para cima" className="rounded-lg p-1.5 text-gray-400 transition hover:bg-gray-100 hover:text-gray-700 disabled:opacity-30 dark:hover:bg-slate-700"><ArrowUp className="h-4 w-4" /></button>
+                  <button onClick={() => void handleMoveIndStage(index, 'down')} disabled={index === indStages.length - 1} title="Mover para baixo" className="rounded-lg p-1.5 text-gray-400 transition hover:bg-gray-100 hover:text-gray-700 disabled:opacity-30 dark:hover:bg-slate-700"><ArrowDown className="h-4 w-4" /></button>
+                  <button
+                    onClick={async () => { try { await updateCrmStage(stage.id, { is_active: !stage.is_active }); } catch { toast.error('Erro ao ativar/desativar a etapa.'); } }}
+                    title={stage.is_active ? 'Desativar etapa' : 'Ativar etapa'}
+                    className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${stage.is_active ? 'bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300' : 'bg-gray-100 text-gray-500 dark:bg-slate-700 dark:text-gray-300'}`}
+                  >
+                    {stage.is_active ? 'Ativa' : 'Inativa'}
+                  </button>
+                  <button onClick={() => { setEditingStage(stage); setIsStageModalOpen(true); }} title="Editar etapa" className="rounded-lg p-1.5 text-gray-400 transition hover:bg-blue-50 hover:text-blue-600 dark:hover:bg-slate-700"><Pencil className="h-4 w-4" /></button>
+                  <button onClick={() => void handleDeleteIndStage(stage)} title="Excluir etapa" className="rounded-lg p-1.5 text-gray-400 transition hover:bg-red-50 hover:text-red-600 dark:hover:bg-slate-700"><Trash2 className="h-4 w-4" /></button>
+                </div>
+              </li>
+            ))}
+            {indStages.length === 0 && (
+              <li className="px-4 py-6 text-center text-sm text-gray-400">Nenhuma etapa ainda — clique em “Nova etapa”.</li>
+            )}
+          </ul>
+        )}
+      </div>
+
       <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
         {reportCards.map((card) => (
           <div key={card.label} className="rounded-2xl border border-gray-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-800">
@@ -1052,6 +1162,16 @@ export const Indicadores = () => {
             </button>
           </div>
         </div>
+      )}
+
+      {indPipeline && (
+        <StageModal
+          isOpen={isStageModalOpen}
+          onClose={() => setIsStageModalOpen(false)}
+          stage={editingStage}
+          pipelineId={indPipeline.id}
+          existingStagesCount={indStages.length}
+        />
       )}
 
       {linkingIndicacao && (

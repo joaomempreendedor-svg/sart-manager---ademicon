@@ -25,6 +25,7 @@ import { useAuth } from '@/context/AuthContext';
 import {
   createIndicacao,
   deriveIndicacaoStatus,
+  ensureIndicacaoLead,
   fetchIndicacoes,
   findDuplicatePhone,
   formatIndicadorRates,
@@ -33,7 +34,6 @@ import {
   getLeadForIndicacao,
   getStageForLead,
   resolveMemberName,
-  updateIndicacao,
 } from '@/lib/indicacoes';
 import { Indicacao } from '@/types';
 
@@ -189,33 +189,10 @@ export const IndicadorDashboard = () => {
         consentimento: true,
       });
 
-      // Encaminha automaticamente para o CRM (sem consultor: o gestor atribui na triagem).
+      // Entra automaticamente na coluna "Novas Indicações" do CRM de Indicações
+      // (pipeline própria configurada na aba Indicadores pelo gestor).
       try {
-        const activePipeline = crmPipelines.find((pipeline) => pipeline.is_active) || crmPipelines[0];
-        const firstStage = activePipeline
-          ? [...crmStages]
-              .filter((stage) => stage.pipeline_id === activePipeline.id && stage.is_active)
-              .sort((a, b) => a.order_index - b.order_index)
-              .find((stage) => !stage.is_won && !stage.is_lost)
-          : undefined;
-
-        if (firstStage) {
-          const lead = await addCrmLead({
-            consultant_id: null,
-            stage_id: firstStage.id,
-            name: nomeIndicado.trim(),
-            data: {
-              telefone: telefone.trim(),
-              conversa: conversa.trim() || undefined,
-              origem: 'Programa de Indicadores',
-              indicadorId: myUserId,
-              indicadorNome: user?.name,
-              indicacaoId: created.id,
-              consentimento: true,
-            },
-          });
-          await updateIndicacao(created.id, { crmLeadId: lead.id });
-        }
+        await ensureIndicacaoLead(created, crmPipelines, crmStages, addCrmLead as any);
       } catch (leadError) {
         console.warn('[indicacoes] Indicação salva, mas falha ao criar lead no CRM:', leadError);
       }

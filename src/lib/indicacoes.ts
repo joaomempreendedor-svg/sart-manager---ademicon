@@ -1,7 +1,7 @@
 import { supabase } from '@/integrations/supabase/client';
 import { COMMISSION_TAX_MULTIPLIER } from '@/lib/commissionTax';
 import { buildCommissionPayload } from '@/lib/commissionImport';
-import { Commission, CrmLead, CrmStage, Indicacao, IndicacaoStatus, IndicadorRates, TeamMember } from '@/types';
+import { Commission, CrmLead, CrmPipeline, CrmStage, Indicacao, IndicacaoStatus, IndicadorRates, TeamMember } from '@/types';
 
 const GESTOR_USER_ID = '0c6d71b7-daeb-4dde-8eec-0e7a8ffef658';
 
@@ -428,9 +428,48 @@ export const buildCommissionFromLead = (
  * Garante que a indicação tenha lead no CRM (primeira etapa ativa da primeira
  * pipeline ativa). Retorna o id do lead criado ou o já existente.
  */
+export const INDICACOES_PIPELINE_NAME = 'Indicações';
+
+export const DEFAULT_INDICACOES_STAGES: Array<{ name: string; is_won: boolean; is_lost: boolean; is_no_show: boolean }> = [
+  { name: 'Novas Indicações', is_won: false, is_lost: false, is_no_show: false },
+  { name: 'Contato realizado', is_won: false, is_lost: false, is_no_show: false },
+  { name: 'Reunião agendada', is_won: false, is_lost: false, is_no_show: false },
+  { name: 'Reunião realizada', is_won: false, is_lost: false, is_no_show: false },
+  { name: 'Proposta enviada', is_won: false, is_lost: false, is_no_show: false },
+  { name: 'Venda realizada', is_won: true, is_lost: false, is_no_show: false },
+  { name: 'Sem interesse', is_won: false, is_lost: true, is_no_show: false },
+  { name: 'Não localizado', is_won: false, is_lost: true, is_no_show: true },
+];
+
+/** Pipeline própria das indicações (configurável na aba Indicadores), separada da de vendas. */
+export const getIndicacoesPipeline = (pipelines: CrmPipeline[]): CrmPipeline | null => {
+  return (
+    pipelines.find((pipeline) => normalizeKey(pipeline.name).includes('indicac')) || null
+  );
+};
+
+export const createIndicacoesPipelineWithDefaults = async (
+  addPipeline: (name: string) => Promise<CrmPipeline>,
+  addStage: (stage: Omit<CrmStage, 'id' | 'user_id' | 'created_at'>) => Promise<CrmStage>,
+): Promise<CrmPipeline> => {
+  const pipeline = await addPipeline(INDICACOES_PIPELINE_NAME);
+  for (const [index, stage] of DEFAULT_INDICACOES_STAGES.entries()) {
+    await addStage({
+      pipeline_id: pipeline.id,
+      name: stage.name,
+      order_index: index,
+      is_active: true,
+      is_won: stage.is_won,
+      is_lost: stage.is_lost,
+      is_no_show: stage.is_no_show,
+    });
+  }
+  return pipeline;
+};
+
 export const ensureIndicacaoLead = async (
   indicacao: Indicacao,
-  pipelines: Array<{ id: string; is_active: boolean }>,
+  pipelines: CrmPipeline[],
   stages: CrmStage[],
   addLead: (lead: {
     consultant_id: string | null;
@@ -440,7 +479,7 @@ export const ensureIndicacaoLead = async (
   }) => Promise<{ id: string }>,
 ): Promise<string | null> => {
   if (indicacao.crmLeadId) return indicacao.crmLeadId;
-  const pipeline = pipelines.find((item) => item.is_active) || pipelines[0];
+  const pipeline = getIndicacoesPipeline(pipelines) || pipelines.find((item) => item.is_active) || pipelines[0];
   if (!pipeline) return null;
   const firstStage = [...stages]
     .filter((stage) => stage.pipeline_id === pipeline.id && stage.is_active)
