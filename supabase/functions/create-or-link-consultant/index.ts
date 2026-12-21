@@ -98,6 +98,13 @@ serve(async (req) => {
       // 2B. USUÁRIO NÃO EXISTE - CRIAR NOVO
       console.log(`[create-or-link-consultant] Creating new user: ${email}`);
       
+      // A trigger que cria o perfil inicial rejeita role='INDICADOR' na criação
+      // (check constraint de profiles.role) e derruba o insert com
+      // "Database error creating new user". Para criação nova, usa CONSULTOR
+      // no metadata do Auth; o papel real vale pelo cadastro em team_members
+      // (e pelo upsert de perfil abaixo, que falha silenciosamente até a
+      // constraint ser corrigida — ver supabase/fix_profiles_role_indicador.sql).
+      const createRole = userRole === 'INDICADOR' ? 'CONSULTOR' : userRole;
       const { data: newUser, error: createError } = await supabaseAdmin.auth.admin.createUser({
         email: email,
         password: tempPassword,
@@ -106,7 +113,7 @@ serve(async (req) => {
           first_name: firstName,
           last_name: lastName,
           login: consultantLogin,
-          role: userRole,
+          role: createRole,
           needs_password_change: true, // Força a troca de senha no primeiro login
         },
       });
