@@ -1366,7 +1366,71 @@ const updateProcess = useCallback(async (id: string, updates: Partial<Process>, 
         lastError = error;
       }
     }
-    if (!edgeData) throw lastError || new Error('Não foi possível criar o acesso do indicador.');
+    if (!edgeData) {
+      // Plano B (edge antiga ainda publicada): se o e-mail já tem conta no Auth,
+      // a criação falha com "Database error creating new user". Localizamos o
+      // usuário existente (membro pelo e-mail ou perfil pelo CPF), resetamos a
+      // senha pela Edge de reset (já publicada) e reaproveitamos a conta.
+      const invokeResetPassword = async (authUserId: string, newPassword: string) => {
+        const { data, error } = await supabase.functions.invoke('reset-consultant-password', {
+          body: { userId: authUserId, newPassword },
+        });
+        if (error) {
+          let realMessage = (error as any)?.message || 'Erro ao redefinir a senha do usuário existente.';
+          try {
+            const ctx: any = (error as any)?.context;
+            if (ctx?.json) {
+              const payload = await ctx.json();
+              if (payload?.error) realMessage = String(payload.error);
+            }
+          } catch { /* mantém a mensagem genérica */ }
+          throw new Error(realMessage);
+        }
+        if ((data as any)?.error) throw new Error(String((data as any).error));
+        return data as any;
+      };
+
+      const existingAuthIds: string[] = [];
+
+      const { data: memberByEmail } = await supabase
+        .from('team_members')
+        .select('id, data')
+        .eq('data->>email', input.email.toLowerCase())
+        .limit(1)
+        .maybeSingle();
+      const memberAuthId = (memberByEmail?.data as any)?.authUserId;
+      if (memberAuthId) existingAuthIds.push(memberAuthId);
+
+      const formattedCpf = `${cpfDigits.slice(0, 3)}.${cpfDigits.slice(3, 6)}.${cpfDigits.slice(6, 9)}-${cpfDigits.slice(9)}`;
+      for (const loginValue of [cpfDigits, formattedCpf]) {
+        const { data: profileByLogin } = await supabase
+          .from('profiles')
+          .select('id')
+          .eq('login', loginValue)
+          .limit(1)
+          .maybeSingle();
+        if (profileByLogin?.id && !existingAuthIds.includes(profileByLogin.id)) {
+          existingAuthIds.push(profileByLogin.id);
+        }
+      }
+
+      let resetDone = false;
+      for (const authId of existingAuthIds) {
+        for (const attempt of passwordAttempts) {
+          try {
+            await invokeResetPassword(authId, attempt.password);
+            edgeData = { authUserId: authId };
+            tempPassword = attempt.password;
+            passwordMode = attempt.mode;
+            resetDone = true;
+            break;
+          } catch { /* tenta a próxima senha/usuário */ }
+        }
+        if (resetDone) break;
+      }
+
+      if (!edgeData) throw lastError || new Error('Não foi possível criar o acesso do indicador.');
+    }
 
     const authUserId = edgeData.authUserId as string;
     if (!authUserId) throw new Error('Não foi possível criar o acesso do indicador.');
