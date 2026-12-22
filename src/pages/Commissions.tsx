@@ -2491,6 +2491,24 @@ export const Commissions = () => {
                           {expandedRow === c.db_id && (
                             <tr className={`${rowBgColor[status]}`}>
                               <td colSpan={canManageBlackFriday ? 7 : 6} className="p-4">
+                                {c.indicadorNome && (
+                                  <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-900 dark:border-emerald-800/50 dark:bg-emerald-900/20 dark:text-emerald-200">
+                                    <span className="inline-flex items-center gap-1"><Target className="h-3.5 w-3.5" /> Indicador: {c.indicadorNome}</span>
+                                    {(() => {
+                                      const totals = getIndicadorCommissionTotals(c, {
+                                        rates: c.indicadorRates,
+                                        coefficient: c.indicadorCoefficient,
+                                      });
+                                      return (
+                                        <>
+                                          <span>Total dele: {formatCurrency(totals.total)}</span>
+                                          <span>Recebido: {formatCurrency(totals.recebidas)}</span>
+                                          <span>A receber: {formatCurrency(totals.aReceber)}</span>
+                                        </>
+                                      );
+                                    })()}
+                                  </div>
+                                )}
                                 <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-2">
                                   {Object.entries(c.installmentDetails).map(([num, info]) => {
                                     const installmentInfo = info as InstallmentInfo;

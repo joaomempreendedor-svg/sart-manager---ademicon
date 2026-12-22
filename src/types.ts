@@ -264,6 +264,8 @@ export interface Commission {
   /** Vínculo com o Programa de Indicadores (preenchido pelo gestor ao vincular a venda). */
   indicacaoId?: string;
   indicadorAuthId?: string;
+  /** Nome do indicador desta venda (separado do campo anjo, que é outra figura). */
+  indicadorNome?: string;
   /** Coeficiente aplicado a esta venda (% do crédito vendido, líquido de 20%). */
   indicadorCoefficient?: number;
   /** Coeficientes por faixa de parcela aplicados a esta venda (snapshot do vínculo). */

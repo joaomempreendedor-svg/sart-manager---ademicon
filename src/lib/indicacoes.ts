@@ -362,6 +362,7 @@ export const buildCommissionFromLead = (
   const { indicacao, indRates, gestorRates } = params;
   const credit = Number(params.credito) || 0;
 
+  // Venda nova pelo fluxo normal (sem anjo): consultor/gestor padrão do sistema.
   const base = buildCommissionPayload({
     id: '',
     clientName: params.clienteNome,
@@ -373,8 +374,8 @@ export const buildCommissionFromLead = (
     value: String(credit),
     consultant: params.consultorNome,
     manager: params.gestorNome || 'N/A',
-    hasAngel: true,
-    angel: params.indicadorNome,
+    hasAngel: false,
+    angel: '',
     code: '',
     company: '',
     planCondition: '',
@@ -383,46 +384,26 @@ export const buildCommissionFromLead = (
     taxRate: 20,
   });
 
-  const c = CONSULTANT_DEFAULT_RATES_PCT;
-  const g = {
-    p1_10: Number(gestorRates?.p1_10) || 0,
-    p11_13: Number(gestorRates?.p11_13) || 0,
-    p14_mais: Number(gestorRates?.p14_mais) || 0,
-  };
-  const i = {
-    p1_10: Number(indRates?.p1_10) || 0,
-    p11_13: Number(indRates?.p11_13) || 0,
-    p14_mais: Number(indRates?.p14_mais) || 0,
-  };
-
-  const consultantGross = credit * ((c.p1_10 * 10 + c.p11_13 * 3 + c.p15 * 2) / 100);
-  const managerGross = credit * ((g.p1_10 * 10 + g.p11_13 * 3 + g.p14_mais * 2) / 100);
-  const angelGross = credit * ((i.p1_10 * 10 + i.p11_13 * 3 + i.p14_mais * 2) / 100);
+  const withId: Commission = { ...base, id: crypto.randomUUID() } as Commission;
+  const applied = applyIndicadorConditionToCommission(withId, {
+    indicadorNome: params.indicadorNome,
+    indicadorAuthId: indicacao.indicadorId,
+    indicacaoId: indicacao.id,
+    indRates,
+    gestorRates,
+  });
 
   return {
-    ...base,
-    id: crypto.randomUUID(),
+    ...withId,
+    ...applied,
     date: params.dataVenda,
     clientName: params.clienteNome,
     consultant: params.consultorNome,
     managerName: params.gestorNome || 'N/A',
-    angelName: params.indicadorNome,
     value: credit,
-    consultantValue: consultantGross,
-    managerValue: managerGross,
-    angelValue: angelGross,
-    netValue: (consultantGross + managerGross + angelGross) * COMMISSION_TAX_MULTIPLIER,
-    customRules: [
-      { id: 'indicador-1-10', startInstallment: 1, endInstallment: 10, consultantRate: c.p1_10, managerRate: g.p1_10, angelRate: i.p1_10 },
-      { id: 'indicador-11-13', startInstallment: 11, endInstallment: 13, consultantRate: c.p11_13, managerRate: g.p11_13, angelRate: i.p11_13 },
-      { id: 'indicador-14-15', startInstallment: 14, endInstallment: 15, consultantRate: c.p15, managerRate: g.p14_mais, angelRate: i.p14_mais },
-    ],
-    indicacaoId: indicacao.id,
-    indicadorAuthId: indicacao.indicadorId,
-    indicadorRates: indRates,
-    indicadorGestorRates: gestorRates,
   };
 };
+
 
 /**
  * Aplica a condição gestor×indicador DENTRO da comissão (mesmo mecanismo do
@@ -443,55 +424,133 @@ export const applyIndicadorConditionToCommission = (
   },
 ): Partial<Commission> => {
   const credit = Number(commission.value) || 0;
-  const indRates = resolveIndicadorRates(params.indRates);
-  const gestorRates = resolveIndicadorRates(params.gestorRates);
+  const hasAngel = !!commission.angelName;
 
-  const rateForFaixa = (rates: IndicadorRates | undefined, installment: number): number => {
+  const faixaRate = (rates: IndicadorRates | undefined, installment: number): number => {
     if (!rates) return 0;
     if (installment >= 14) return rates.p14_mais;
     if (installment >= 11) return rates.p11_13;
     return rates.p1_10;
   };
 
-  let rules: Commission['customRules'];
-  if (commission.customRules && commission.customRules.length > 0) {
-    rules = commission.customRules.map((rule) => ({
-      ...rule,
-      managerRate: rateForFaixa(gestorRates, rule.startInstallment),
-      angelRate: rateForFaixa(indRates, rule.startInstallment),
-    }));
-  } else {
-    rules = [
-      { id: 'indicador-1-10', startInstallment: 1, endInstallment: 10, consultantRate: 0.1288, managerRate: rateForFaixa(gestorRates, 1), angelRate: rateForFaixa(indRates, 1) },
-      { id: 'indicador-11-13', startInstallment: 11, endInstallment: 13, consultantRate: 0.2374, managerRate: rateForFaixa(gestorRates, 11), angelRate: rateForFaixa(indRates, 11) },
-      { id: 'indicador-14-14', startInstallment: 14, endInstallment: 14, consultantRate: 0, managerRate: rateForFaixa(gestorRates, 14), angelRate: rateForFaixa(indRates, 14) },
-      { id: 'indicador-15-15', startInstallment: 15, endInstallment: 15, consultantRate: 0.3, managerRate: rateForFaixa(gestorRates, 15), angelRate: rateForFaixa(indRates, 15) },
-    ];
+  // Taxas padrão (%) quando não há customRules: consultor e anjo (se houver
+  // anjo de verdade na venda) preservados; gestor usa a condição definida.
+  const DEFAULT_CONSULTANT_PCT = { p1_10: 0.1288, p11_13: 0.2374, p14: 0, p15: 0.3 };
+  const DEFAULT_MANAGER_PCT = hasAngel
+    ? { p1_10: 0.0194, p11_13: 0.0356 }
+    : { p1_10: 0.0322, p11_13: 0.0593 };
+  const DEFAULT_ANGEL_PCT = { p1_10: 0.01288, p11_13: 0.02374 };
+
+  const defaultRateFor = (kind: 'consultant' | 'manager' | 'angel', installment: number): number => {
+    if (kind === 'consultant') {
+      if (installment >= 15) return DEFAULT_CONSULTANT_PCT.p15;
+      if (installment >= 14) return DEFAULT_CONSULTANT_PCT.p14;
+      if (installment >= 11) return DEFAULT_CONSULTANT_PCT.p11_13;
+      return DEFAULT_CONSULTANT_PCT.p1_10;
+    }
+    if (kind === 'manager') {
+      if (installment >= 14) return 0;
+      if (installment >= 11) return DEFAULT_MANAGER_PCT.p11_13;
+      return DEFAULT_MANAGER_PCT.p1_10;
+    }
+    if (!hasAngel) return 0;
+    if (installment >= 14) return 0;
+    if (installment >= 11) return DEFAULT_ANGEL_PCT.p11_13;
+    return DEFAULT_ANGEL_PCT.p1_10;
+  };
+
+  const gestorRates = resolveIndicadorRates(params.gestorRates);
+  let rules = commission.customRules && commission.customRules.length > 0 ? [...commission.customRules] : undefined;
+
+  if (gestorRates) {
+    if (rules) {
+      // Só a taxa do GESTOR muda; consultor e anjo ficam como estavam.
+      rules = rules.map((rule) => ({ ...rule, managerRate: faixaRate(gestorRates, rule.startInstallment) }));
+    } else {
+      rules = [
+        { id: 'indicador-1-10', startInstallment: 1, endInstallment: 10, consultantRate: defaultRateFor('consultant', 1), managerRate: faixaRate(gestorRates, 1), angelRate: defaultRateFor('angel', 1) },
+        { id: 'indicador-11-13', startInstallment: 11, endInstallment: 13, consultantRate: defaultRateFor('consultant', 11), managerRate: faixaRate(gestorRates, 11), angelRate: defaultRateFor('angel', 11) },
+        { id: 'indicador-14-14', startInstallment: 14, endInstallment: 14, consultantRate: defaultRateFor('consultant', 14), managerRate: faixaRate(gestorRates, 14), angelRate: defaultRateFor('angel', 14) },
+        { id: 'indicador-15-15', startInstallment: 15, endInstallment: 15, consultantRate: defaultRateFor('consultant', 15), managerRate: faixaRate(gestorRates, 15), angelRate: defaultRateFor('angel', 15) },
+      ];
+    }
   }
 
-  const totalInstallments = Number(commission.installments) || 15;
-  let consultantGross = 0;
-  let managerGross = 0;
-  let angelGross = 0;
-  for (let installment = 1; installment <= totalInstallments; installment += 1) {
-    const rule = rules.find((item) => installment >= item.startInstallment && installment <= item.endInstallment);
-    if (!rule) continue;
-    consultantGross += credit * ((Number(rule.consultantRate) || 0) / 100);
-    managerGross += credit * ((Number(rule.managerRate) || 0) / 100);
-    angelGross += credit * ((Number(rule.angelRate) || 0) / 100);
+  let recomputed: Partial<Commission> = {};
+  if (rules) {
+    const totalInstallments = Number(commission.installments) || 15;
+    let consultantGross = 0;
+    let managerGross = 0;
+    let angelGross = 0;
+    for (let installment = 1; installment <= totalInstallments; installment += 1) {
+      const rule = rules.find((item) => installment >= item.startInstallment && installment <= item.endInstallment);
+      if (!rule) continue;
+      consultantGross += credit * ((Number(rule.consultantRate) || 0) / 100);
+      managerGross += credit * ((Number(rule.managerRate) || 0) / 100);
+      angelGross += credit * ((hasAngel ? Number(rule.angelRate) || 0 : 0) / 100);
+    }
+    recomputed = {
+      customRules: rules,
+      consultantValue: consultantGross,
+      managerValue: managerGross,
+      angelValue: angelGross,
+      netValue: (consultantGross + managerGross + angelGross) * COMMISSION_TAX_MULTIPLIER,
+    };
   }
 
   return {
-    angelName: params.indicadorNome,
-    customRules: rules,
-    consultantValue: consultantGross,
-    managerValue: managerGross,
-    angelValue: angelGross,
-    netValue: (consultantGross + managerGross + angelGross) * COMMISSION_TAX_MULTIPLIER,
+    ...recomputed,
+    // Anjo é outra figura: nunca alterado aqui.
+    angelName: commission.angelName,
     indicacaoId: params.indicacaoId,
     indicadorAuthId: params.indicadorAuthId,
+    indicadorNome: params.indicadorNome,
     indicadorRates: params.indRates,
     indicadorGestorRates: params.gestorRates,
+  };
+};
+
+/** Limpa o vínculo com o indicador restaurando a taxa padrão do gestor (anjo intacto). */
+export const buildIndicadorUnlinkUpdate = (commission: Commission): Partial<Commission> => {
+  const credit = Number(commission.value) || 0;
+  const hasAngel = !!commission.angelName;
+  const defaultManagerPct = (installment: number): number => {
+    if (installment >= 14) return 0;
+    if (installment >= 11) return hasAngel ? 0.0356 : 0.0593;
+    return hasAngel ? 0.0194 : 0.0322;
+  };
+
+  let recomputed: Partial<Commission> = {};
+  if (commission.customRules && commission.customRules.length > 0) {
+    const rules = commission.customRules.map((rule) => ({ ...rule, managerRate: defaultManagerPct(rule.startInstallment) }));
+    const totalInstallments = Number(commission.installments) || 15;
+    let consultantGross = 0;
+    let managerGross = 0;
+    let angelGross = 0;
+    for (let installment = 1; installment <= totalInstallments; installment += 1) {
+      const rule = rules.find((item) => installment >= item.startInstallment && installment <= item.endInstallment);
+      if (!rule) continue;
+      consultantGross += credit * ((Number(rule.consultantRate) || 0) / 100);
+      managerGross += credit * ((Number(rule.managerRate) || 0) / 100);
+      angelGross += credit * ((hasAngel ? Number(rule.angelRate) || 0 : 0) / 100);
+    }
+    recomputed = {
+      customRules: rules,
+      consultantValue: consultantGross,
+      managerValue: managerGross,
+      angelValue: angelGross,
+      netValue: (consultantGross + managerGross + angelGross) * COMMISSION_TAX_MULTIPLIER,
+    };
+  }
+
+  return {
+    ...recomputed,
+    indicacaoId: undefined,
+    indicadorAuthId: undefined,
+    indicadorNome: undefined,
+    indicadorCoefficient: undefined,
+    indicadorRates: undefined,
+    indicadorGestorRates: undefined,
   };
 };
 

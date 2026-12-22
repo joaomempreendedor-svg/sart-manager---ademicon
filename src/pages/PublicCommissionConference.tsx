@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Calendar, CheckCircle2, ChevronDown, ChevronUp, ClipboardCheck, Crown, DollarSign, Filter, Home, Loader2, Moon, Sun, TrendingUp, User, Paperclip } from 'lucide-react';
+import { Calendar, CheckCircle2, ChevronDown, ChevronUp, ClipboardCheck, Crown, DollarSign, Filter, Home, Loader2, Moon, Sun, TrendingUp, User, Paperclip, Target } from 'lucide-react';
 import { useParams } from 'react-router-dom';
 import { useApp } from '@/context/AppContext';
 import { supabase } from '@/integrations/supabase/client';
@@ -8,6 +8,23 @@ import { COMMISSION_TAX_MULTIPLIER, standardizeCommissionTaxRate } from '@/lib/c
 
 const formatCurrency = (value: number) =>
   new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(value);
+
+const getIndicadorRateForInstallment = (commission: Commission, installment: number): number => {
+  const rates = commission.indicadorRates;
+  if (rates) {
+    if (installment >= 14) return (Number(rates.p14_mais) || 0) / 100;
+    if (installment >= 11) return (Number(rates.p11_13) || 0) / 100;
+    return (Number(rates.p1_10) || 0) / 100;
+  }
+  if (commission.indicadorCoefficient) return Number(commission.indicadorCoefficient) / 100;
+  return 0;
+};
+
+const getIndicadorInstallmentValue = (commission: Commission, installment: number, liquid = true): number => {
+  if (!commission.indicadorNome) return 0;
+  const value = (Number(commission.value) || 0) * getIndicadorRateForInstallment(commission, installment);
+  return liquid ? value * COMMISSION_TAX_MULTIPLIER : value;
+};
 
 const getInstallmentValues = (commission: Commission, installment: number) => {
   const credit = commission.value;
@@ -42,6 +59,7 @@ const getInstallmentValues = (commission: Commission, installment: number) => {
     cons: credit * consRate * taxMultiplier,
     man: credit * manRate * taxMultiplier,
     angel: credit * angelRate * taxMultiplier,
+    indicador: getIndicadorInstallmentValue(commission, installment, true),
   };
 };
 
@@ -76,7 +94,16 @@ const rowBgColor: Record<string, string> = {
   'Cancelado': 'bg-gray-50',
 };
 
-type RoleType = 'consultant' | 'angel';
+type RoleType = 'consultant' | 'angel' | 'indicador';
+
+const getMyInstallmentValue = (
+  commission: CommissionWithRole,
+  values: { cons: number; man: number; angel: number; indicador: number },
+): number => {
+  if (commission.myRole === 'angel') return values.angel;
+  if (commission.myRole === 'indicador') return values.indicador;
+  return values.cons;
+};
 
 interface CommissionWithRole extends Commission {
   myRole: RoleType;
@@ -91,7 +118,7 @@ const PublicCommissionConference = () => {
   const [expandedRow, setExpandedRow] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<'vendas' | 'proventos'>('vendas');
   const [selectedMonth, setSelectedMonth] = useState('');
-  const [selectedRole, setSelectedRole] = useState<'all' | 'consultant' | 'angel'>('all');
+  const [selectedRole, setSelectedRole] = useState<'all' | 'consultant' | 'angel' | 'indicador'>('all');
   const [displayName, setDisplayName] = useState('');
   const [receipts, setReceipts] = useState<{ consultant_name: string; competence_month: string; file_url: string; file_name: string }[]>([]);
 
@@ -139,6 +166,14 @@ const PublicCommissionConference = () => {
       if (commission.angelName === matchedName) {
         results.push({ ...full, myRole: 'angel', myValue: commission.angelValue || 0 });
       }
+
+      if (commission.indicadorNome && commission.indicadorNome === matchedName) {
+        let indicadorGrossTotal = 0;
+        for (let i = 1; i <= (commission.installments || 15); i += 1) {
+          indicadorGrossTotal += getIndicadorInstallmentValue(commission, i, false);
+        }
+        results.push({ ...full, myRole: 'indicador', myValue: indicadorGrossTotal });
+      }
     });
 
     setAllCommissions(results);
@@ -159,10 +194,14 @@ const PublicCommissionConference = () => {
   const decodedName = displayName || (consultantName ? decodeURIComponent(consultantName) : '');
 
   const hasBothRoles = useMemo(() => {
-    const hasConsultant = allCommissions.some(c => c.myRole === 'consultant');
-    const hasAngel = allCommissions.some(c => c.myRole === 'angel');
-    return hasConsultant && hasAngel;
+    const roles = new Set(allCommissions.map(c => c.myRole));
+    return roles.size > 1;
   }, [allCommissions]);
+
+  const hasIndicadorResults = useMemo(
+    () => allCommissions.some(c => c.myRole === 'indicador'),
+    [allCommissions],
+  );
 
   const filteredCommissions = useMemo(() => {
     if (!hasBothRoles || selectedRole === 'all') return allCommissions;
@@ -193,7 +232,7 @@ const PublicCommissionConference = () => {
         if (!monthMap[month]) monthMap[month] = { paid: 0, pending: 0, delayed: 0, details: [] };
 
         const values = getInstallmentValues(c, parseInt(num));
-        const myVal = c.myRole === 'angel' ? values.angel : values.cons;
+        const myVal = getMyInstallmentValue(c, values);
 
         if (installmentInfo.status === 'Pago') {
           monthMap[month].paid += myVal;
@@ -230,7 +269,7 @@ const PublicCommissionConference = () => {
       Object.entries(c.installmentDetails).forEach(([num, info]) => {
         totalInstallmentsCount++;
         const values = getInstallmentValues(c, parseInt(num));
-        const myVal = c.myRole === 'angel' ? values.angel : values.cons;
+        const myVal = getMyInstallmentValue(c, values);
         if (info.status === 'Pago') {
           totalPaidInstallments++;
           totalPaid += myVal;
@@ -290,7 +329,7 @@ const PublicCommissionConference = () => {
               <User className="h-4 w-4" /> Consultor
             </div>
             <h2 className="text-3xl font-bold sm:text-4xl">{decodedName}</h2>
-            <p className="mt-2 text-sm text-white/75">{allCommissions.length} registro{allCommissions.length !== 1 ? 's' : ''} (vendas + anjo)</p>
+            <p className="mt-2 text-sm text-white/75">{allCommissions.length} registro{allCommissions.length !== 1 ? 's' : ''} (vendas + anjo + indicador)</p>
           </div>
         </div>
 
@@ -309,6 +348,15 @@ const PublicCommissionConference = () => {
               <p className="text-lg font-bold text-gray-900">{filteredCommissions.filter(c => c.myRole === 'angel').length}</p>
             </div>
           </div>
+          {hasIndicadorResults && (
+            <div className="bg-white p-4 rounded-xl border border-gray-200 shadow-sm flex items-center space-x-3 overflow-hidden">
+              <div className="p-2 bg-emerald-50 rounded-lg shrink-0"><Target className="w-5 h-5 text-emerald-600" /></div>
+              <div className="min-w-0">
+                <p className="text-sm text-gray-500 truncate">Vendas como Indicador</p>
+                <p className="text-lg font-bold text-gray-900">{filteredCommissions.filter(c => c.myRole === 'indicador').length}</p>
+              </div>
+            </div>
+          )}
           <div className="bg-white p-4 rounded-xl border border-gray-200 shadow-sm flex items-center space-x-3 overflow-hidden">
             <div className="p-2 bg-purple-50 rounded-lg shrink-0"><DollarSign className="w-5 h-5 text-purple-600" /></div>
             <div className="min-w-0">
@@ -362,6 +410,11 @@ const PublicCommissionConference = () => {
               <button onClick={() => setSelectedRole('angel')} className={`flex items-center gap-1 rounded-md px-3 py-2 text-xs font-medium transition ${selectedRole === 'angel' ? 'bg-white text-yellow-700 shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}>
                 <Crown className="h-3 w-3" /> Anjo
               </button>
+              {hasIndicadorResults && (
+                <button onClick={() => setSelectedRole('indicador')} className={`flex items-center gap-1 rounded-md px-3 py-2 text-xs font-medium transition ${selectedRole === 'indicador' ? 'bg-white text-emerald-700 shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}>
+                  <Target className="h-3 w-3" /> Indicador
+                </button>
+              )}
             </div>
           )}
           {viewMode === 'vendas' && (
@@ -413,7 +466,7 @@ const PublicCommissionConference = () => {
                       Object.entries(c.installmentDetails).forEach(([num, info]) => {
                         if (info.status === 'Pago') {
                           const v = getInstallmentValues(c, parseInt(num));
-                          myPaid += c.myRole === 'angel' ? v.angel : v.cons;
+                          myPaid += getMyInstallmentValue(c, v);
                         }
                       });
 
@@ -424,6 +477,10 @@ const PublicCommissionConference = () => {
                               {c.myRole === 'angel' ? (
                                 <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-semibold bg-yellow-100 text-yellow-800">
                                   <Crown className="h-3 w-3" /> Anjo
+                                </span>
+                              ) : c.myRole === 'indicador' ? (
+                                <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800">
+                                  <Target className="h-3 w-3" /> Indicador
                                 </span>
                               ) : (
                                 <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-semibold bg-blue-100 text-blue-800">
@@ -443,6 +500,7 @@ const PublicCommissionConference = () => {
                                 {c.group}/{c.quota} <span className={`ml-2 text-xs px-2 py-0.5 rounded-full ${c.type === 'Imóvel' ? 'bg-blue-50 text-blue-700' : 'bg-green-50 text-green-700'}`}>{c.type === 'Imóvel' ? '🏠' : '🚗'} {c.type}</span>
                                 {c.myRole === 'consultant' && <span className="ml-2 text-gray-400">· {c.consultant}</span>}
                                 {c.myRole === 'angel' && <span className="ml-2 text-yellow-600">· Anjo: {c.angelName}</span>}
+                                {c.myRole === 'indicador' && <span className="ml-2 text-emerald-600">· Indicador: {c.indicadorNome}</span>}
                               </div>
                             </td>
                             <td className="px-4 py-3">
@@ -478,7 +536,7 @@ const PublicCommissionConference = () => {
                                     const installmentInfo = info as InstallmentInfo;
                                     const statusValue = installmentInfo?.status || 'Pendente';
                                     const values = getInstallmentValues(c, parseInt(num));
-                                    const myVal = c.myRole === 'angel' ? values.angel : values.cons;
+                                    const myVal = getMyInstallmentValue(c, values);
                                     return (
                                       <div key={num} className="text-center p-2 rounded-md border bg-white">
                                         <div className="text-xs text-gray-400">
@@ -499,13 +557,14 @@ const PublicCommissionConference = () => {
                                         )}
                                         <div className="mt-2 text-xs space-y-1 text-left text-gray-600">
                                           <div className="flex justify-between">
-                                            <span>{c.myRole === 'angel' ? 'Anjo:' : 'Consultor:'}</span>
+                                            <span>{c.myRole === 'angel' ? 'Anjo:' : c.myRole === 'indicador' ? 'Indicador:' : 'Consultor:'}</span>
                                             <span className="font-medium text-gray-800">{formatCurrency(myVal)}</span>
                                           </div>
                                           {c.myRole === 'consultant' && (
                                             <>
                                               <div className="flex justify-between"><span>Gestor:</span> <span className="font-medium text-gray-800">{formatCurrency(values.man)}</span></div>
                                               {c.angelName && <div className="flex justify-between"><span>Anjo:</span> <span className="font-medium text-gray-800">{formatCurrency(values.angel)}</span></div>}
+                                              {c.indicadorNome && <div className="flex justify-between"><span>Indicador:</span> <span className="font-medium text-emerald-700">{formatCurrency(values.indicador)}</span></div>}
                                             </>
                                           )}
                                         </div>
@@ -574,7 +633,7 @@ const PublicCommissionConference = () => {
                             <div key={i} className="flex items-center justify-between p-3 rounded-lg border bg-white">
                               <div>
                                 <p className="text-sm font-medium text-gray-900">{d.client}</p>
-                                <p className="text-xs text-gray-500">Parcela {d.installment} · {d.role === 'angel' ? '👑 Anjo' : '👤 Consultor'}</p>
+                                <p className="text-xs text-gray-500">Parcela {d.installment} · {d.role === 'angel' ? '👑 Anjo' : d.role === 'indicador' ? '🎯 Indicador' : '👤 Consultor'}</p>
                               </div>
                               <div className="text-right">
                                 <p className="font-bold text-gray-900">{formatCurrency(d.value)}</p>
