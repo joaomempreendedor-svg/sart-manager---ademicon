@@ -204,12 +204,12 @@ export const IndicadoresCrm: React.FC<IndicadoresCrmProps> = ({ indicacoes, onRe
         <p className="mt-0.5 text-xs text-gray-400">
           {indicacao.telefone} • {formatDateBR(indicacao.created_at)}
         </p>
-        <p className="mt-1 text-xs font-semibold text-gray-600 dark:text-gray-300">
-          Indicador: <strong className="text-brand-700 dark:text-brand-300">{indicador?.name || indicacao.indicadorNome || '—'}</strong>
+        <p className="mt-2">
+          <span className="block text-[10px] font-black uppercase tracking-wide text-gray-400">Indicador</span>
+          <span className="block truncate text-base font-black leading-tight text-brand-700 dark:text-brand-300">
+            {indicador?.name || indicacao.indicadorNome || '—'}
+          </span>
         </p>
-        {indicacao.conversa && (
-          <p className="mt-1 line-clamp-2 text-xs italic text-gray-500 dark:text-gray-400">“{indicacao.conversa}”</p>
-        )}
 
         {lead ? (
           <div className="mt-3 space-y-2">
