@@ -1,11 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
-import { KanbanSquare, Link2, Loader2, RefreshCw } from 'lucide-react';
+import { KanbanSquare, Link2, Loader2, MessageCircle, RefreshCw, X } from 'lucide-react';
 
 import { useApp } from '@/context/AppContext';
 import {
   createIndicacoesPipelineWithDefaults,
   DEFAULT_INDICACOES_STAGES,
+  formatIndicadorRates,
+  getIndicadorCommissionTotals,
   deriveIndicacaoStatus,
   ensureIndicacaoLead,
   getIndicacoesPipeline,
@@ -40,10 +42,11 @@ interface IndicadoresCrmProps {
  * Arrastar o card ou usar o seletor de etapa move a indicação no pipeline.
  */
 export const IndicadoresCrm: React.FC<IndicadoresCrmProps> = ({ indicacoes, onReloadIndicacoes, onLinkSale }) => {
-  const { crmPipelines, crmStages, crmLeads, teamMembers, addCrmLead, updateCrmLead, addCrmPipeline, addCrmStage } = useApp();
+  const { crmPipelines, crmStages, crmLeads, teamMembers, commissions, addCrmLead, updateCrmLead, addCrmPipeline, addCrmStage } = useApp();
   const [isSyncing, setIsSyncing] = useState(false);
   const [dragOverStageId, setDragOverStageId] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
+  const [selectedIndicacaoId, setSelectedIndicacaoId] = useState<string | null>(null);
   const syncAttemptedRef = useRef(false);
 
   // Pipeline própria das indicações (configurada na aba Indicadores).
@@ -158,6 +161,28 @@ export const IndicadoresCrm: React.FC<IndicadoresCrmProps> = ({ indicacoes, onRe
     return pipelineStages.map((stage) => ({ stage, items: byStage.get(stage.id) || [] }));
   }, [indicacoes, crmLeads, crmStages, pipelineStages, activePipeline, searchTerm, memberByAuthId]);
 
+  const selectedIndicacao = selectedIndicacaoId
+    ? indicacoes.find((indicacao) => indicacao.id === selectedIndicacaoId)
+    : undefined;
+  const selectedLead = selectedIndicacao ? getLeadForIndicacao(selectedIndicacao, crmLeads) : undefined;
+  const selectedStage = getStageForLead(selectedLead, crmStages);
+  const selectedStatus = selectedIndicacao ? deriveIndicacaoStatus(selectedIndicacao, selectedLead, selectedStage) : null;
+  const selectedIndicador = selectedIndicacao ? memberByAuthId.get(selectedIndicacao.indicadorId) : undefined;
+  const selectedCommission = selectedIndicacao?.commissionId
+    ? commissions.find((commission) => String(commission.id) === String(selectedIndicacao.commissionId))
+    : undefined;
+  const selectedCommissionTotals = selectedIndicacao && selectedCommission
+    ? getIndicadorCommissionTotals(selectedCommission, {
+        rates: selectedIndicacao.indicadorRates ?? selectedCommission.indicadorRates,
+        coefficient: selectedIndicacao.coeficienteAplicado ?? selectedCommission.indicadorCoefficient,
+      })
+    : null;
+  const selectedWhatsAppPhone = (() => {
+    const digits = String(selectedIndicacao?.telefone || '').replace(/\D/g, '');
+    if (!digits) return null;
+    return digits.length <= 11 ? `55${digits}` : digits;
+  })();
+
   const renderCard = (indicacao: Indicacao) => {
     const lead = getLeadForIndicacao(indicacao, crmLeads);
     const stage = getStageForLead(lead, crmStages);
@@ -171,7 +196,9 @@ export const IndicadoresCrm: React.FC<IndicadoresCrmProps> = ({ indicacoes, onRe
         onDragStart={(event) => {
           if (lead) event.dataTransfer.setData('text/plain', lead.id);
         }}
-        className="cursor-grab rounded-xl border border-gray-200 bg-white p-3 shadow-sm transition hover:shadow-md active:cursor-grabbing dark:border-slate-600 dark:bg-slate-800"
+        onClick={() => setSelectedIndicacaoId(indicacao.id)}
+        title="Clique para ver os detalhes da indicação"
+        className="cursor-pointer rounded-xl border border-gray-200 bg-white p-3 shadow-sm transition hover:shadow-md dark:border-slate-600 dark:bg-slate-800"
       >
         <p className="font-bold leading-tight text-gray-900 dark:text-white">{indicacao.nomeIndicado}</p>
         <p className="mt-0.5 text-xs text-gray-400">
@@ -188,6 +215,7 @@ export const IndicadoresCrm: React.FC<IndicadoresCrmProps> = ({ indicacoes, onRe
           <div className="mt-3 space-y-2">
             <select
               value={stage?.id || lead.stage_id}
+              onClick={(event) => event.stopPropagation()}
               onChange={(event) => handleMoveLead(lead.id, event.target.value)}
               className="w-full rounded-lg border border-gray-300 bg-white px-2 py-1.5 text-xs font-semibold text-gray-700 dark:border-slate-600 dark:bg-slate-700 dark:text-gray-200"
               title="Etapa do pipeline"
@@ -215,7 +243,7 @@ export const IndicadoresCrm: React.FC<IndicadoresCrmProps> = ({ indicacoes, onRe
             </span>
           ) : (
             <button
-              onClick={() => onLinkSale(indicacao)}
+              onClick={(event) => { event.stopPropagation(); onLinkSale(indicacao); }}
               className="inline-flex items-center gap-1 rounded-lg bg-brand-50 px-2 py-1 text-[11px] font-bold text-brand-700 transition hover:bg-brand-100 dark:bg-brand-900/30 dark:text-brand-300"
             >
               <Link2 className="h-3 w-3" /> Vincular venda
@@ -329,6 +357,137 @@ export const IndicadoresCrm: React.FC<IndicadoresCrmProps> = ({ indicacoes, onRe
         ))}
 
       </div>
+
+      {selectedIndicacao && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3 sm:p-4" onClick={() => setSelectedIndicacaoId(null)}>
+          <div className="flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl bg-white shadow-xl dark:bg-slate-800" onClick={(event) => event.stopPropagation()}>
+            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-gray-100 px-5 py-4 dark:border-slate-700">
+              <div className="min-w-0">
+                <h3 className="truncate text-lg font-black text-gray-900 dark:text-white">{selectedIndicacao.nomeIndicado}</h3>
+                <p className="mt-0.5 text-xs text-gray-400">
+                  Indicado em {formatDateBR(selectedIndicacao.created_at)}
+                  {selectedStage ? ` • Etapa: ${selectedStage.name}` : ''}
+                </p>
+              </div>
+              <div className="flex flex-shrink-0 items-center gap-2">
+                {selectedStatus && (
+                  <span className="rounded-full bg-brand-50 px-2.5 py-1 text-[11px] font-bold text-brand-700 dark:bg-brand-900/30 dark:text-brand-300">
+                    {selectedStatus}
+                  </span>
+                )}
+                <button onClick={() => setSelectedIndicacaoId(null)} className="rounded-md p-1.5 text-gray-400 hover:bg-gray-100 dark:hover:bg-slate-700" title="Fechar">
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+            </div>
+
+            <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-5">
+              <section>
+                <h4 className="mb-2 text-xs font-black uppercase tracking-wide text-gray-400">Pessoa indicada</h4>
+                <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div><dt className="text-[11px] uppercase text-gray-400">Nome</dt><dd className="font-bold text-gray-900 dark:text-white">{selectedIndicacao.nomeIndicado}</dd></div>
+                  <div><dt className="text-[11px] uppercase text-gray-400">Telefone</dt><dd className="font-bold text-gray-900 dark:text-white">{selectedIndicacao.telefone || '—'}</dd></div>
+                  <div className="sm:col-span-2">
+                    <dt className="text-[11px] uppercase text-gray-400">O que foi conversado</dt>
+                    <dd className="whitespace-pre-wrap text-sm text-gray-700 dark:text-gray-200">{selectedIndicacao.conversa || '—'}</dd>
+                  </div>
+                  <div><dt className="text-[11px] uppercase text-gray-400">Consentimento para contato</dt><dd className="font-bold text-gray-900 dark:text-white">{selectedIndicacao.consentimento ? 'Autorizado' : 'Não registrado'}</dd></div>
+                  <div><dt className="text-[11px] uppercase text-gray-400">Consultor responsável</dt><dd className="font-bold text-gray-900 dark:text-white">{resolveMemberName(teamMembers, selectedLead?.consultant_id) || 'Aguardando atribuição'}</dd></div>
+                </dl>
+              </section>
+
+              <section className="rounded-xl bg-gray-50 p-4 dark:bg-slate-900/50">
+                <h4 className="mb-2 text-xs font-black uppercase tracking-wide text-gray-400">Indicador</h4>
+                <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div><dt className="text-[11px] uppercase text-gray-400">Nome</dt><dd className="font-bold text-brand-700 dark:text-brand-300">{selectedIndicador?.name || selectedIndicacao.indicadorNome || '—'}</dd></div>
+                  <div><dt className="text-[11px] uppercase text-gray-400">Contato</dt><dd className="text-sm text-gray-700 dark:text-gray-200">{selectedIndicador?.phone || '—'}{selectedIndicador?.email ? ` • ${selectedIndicador.email}` : ''}</dd></div>
+                  <div><dt className="text-[11px] uppercase text-gray-400">Gestor responsável</dt><dd className="text-sm text-gray-700 dark:text-gray-200">{resolveMemberName(teamMembers, selectedIndicador?.indicadorResponsavelId) || '—'}</dd></div>
+                  <div><dt className="text-[11px] uppercase text-gray-400">Coeficiente dele (1–10 / 11–13 / 14+)</dt><dd className="text-sm font-bold text-gray-900 dark:text-white">{formatIndicadorRates({ rates: selectedIndicador?.indicadorRates, coefficient: selectedIndicador?.commissionCoefficient })}</dd></div>
+                </dl>
+              </section>
+
+              <section>
+                <h4 className="mb-2 text-xs font-black uppercase tracking-wide text-gray-400">Andamento no pipeline</h4>
+                {selectedLead ? (
+                  <div className="space-y-3">
+                    <select
+                      value={selectedStage?.id || selectedLead.stage_id}
+                      onChange={(event) => void handleMoveLead(selectedLead.id, event.target.value)}
+                      className="w-full max-w-sm rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-semibold text-gray-700 dark:border-slate-600 dark:bg-slate-700 dark:text-gray-200"
+                      title="Etapa atual no pipeline de indicações"
+                    >
+                      {pipelineStages.map((item) => (
+                        <option key={item.id} value={item.id}>{item.name}</option>
+                      ))}
+                    </select>
+                    {(selectedLead.proposal_value || selectedLead.sold_credit_value) ? (
+                      <p className="text-sm text-gray-600 dark:text-gray-300">
+                        {selectedLead.sold_credit_value
+                          ? <>Crédito vendido: <strong className="text-green-700 dark:text-green-300">{formatDateBR(selectedLead.sale_date)} • vendido</strong></>
+                          : <>Proposta: <strong>{Number(selectedLead.proposal_value).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</strong></>}
+                      </p>
+                    ) : (
+                      <p className="text-sm text-gray-400">Nenhuma proposta/venda registrada neste lead ainda.</p>
+                    )}
+                  </div>
+                ) : (
+                  <p className="text-sm text-gray-400">Lead ainda não sincronizado no CRM.</p>
+                )}
+              </section>
+
+              <section>
+                <h4 className="mb-2 text-xs font-black uppercase tracking-wide text-gray-400">Venda e comissão do indicador</h4>
+                {selectedCommission && selectedCommissionTotals ? (
+                  <div className="rounded-xl border border-green-200 bg-green-50 p-4 dark:border-green-800/50 dark:bg-green-900/20">
+                    <p className="font-bold text-gray-900 dark:text-white">{selectedCommission.clientName}</p>
+                    <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+                      Venda em {formatDateBR(selectedCommission.date)} • {selectedCommission.type} {selectedCommission.group}/{selectedCommission.quota} • consultor: {selectedCommission.consultant || '—'}
+                    </p>
+                    <div className="mt-3 grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
+                      <div><p className="text-[11px] font-bold uppercase text-gray-400">Crédito</p><p className="font-bold text-gray-900 dark:text-white">{Number(selectedCommission.value || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</p></div>
+                      <div><p className="text-[11px] font-bold uppercase text-gray-400">Comissão total</p><p className="font-bold text-gray-900 dark:text-white">{Number(selectedCommission.netValue || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</p></div>
+                      <div><p className="text-[11px] font-bold uppercase text-gray-400">Do indicador (total)</p><p className="font-bold text-green-700 dark:text-green-300">{selectedCommissionTotals.total.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</p></div>
+                      <div><p className="text-[11px] font-bold uppercase text-gray-400">Recebido / a receber</p><p className="font-bold text-gray-900 dark:text-white">{selectedCommissionTotals.recebidas.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })} / {selectedCommissionTotals.aReceber.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</p></div>
+                    </div>
+                    <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
+                      Coeficiente aplicado: {formatIndicadorRates({ rates: selectedIndicacao.indicadorRates ?? selectedCommission.indicadorRates, coefficient: selectedIndicacao.coeficienteAplicado ?? selectedCommission.indicadorCoefficient })}
+                    </p>
+                  </div>
+                ) : (
+                  <p className="text-sm text-gray-400">Nenhuma venda vinculada ainda.</p>
+                )}
+              </section>
+            </div>
+
+            <div className="flex flex-wrap gap-2 border-t border-gray-100 px-5 py-4 dark:border-slate-700">
+              {selectedWhatsAppPhone && (
+                <a
+                  href={`https://wa.me/${selectedWhatsAppPhone}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-green-600 px-4 py-2.5 text-sm font-black text-white transition hover:bg-green-700 sm:flex-none sm:px-6"
+                >
+                  <MessageCircle className="h-4 w-4" /> Chamar no WhatsApp
+                </a>
+              )}
+              {!selectedCommission && (
+                <button
+                  onClick={() => onLinkSale(selectedIndicacao)}
+                  className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-brand-600 px-4 py-2.5 text-sm font-black text-white transition hover:bg-brand-700 sm:flex-none sm:px-6"
+                >
+                  <Link2 className="h-4 w-4" /> Vincular venda
+                </button>
+              )}
+              <button
+                onClick={() => setSelectedIndicacaoId(null)}
+                className="inline-flex flex-1 items-center justify-center rounded-xl border border-gray-300 px-4 py-2.5 text-sm font-bold text-gray-700 transition hover:bg-gray-50 dark:border-slate-600 dark:text-gray-200 dark:hover:bg-slate-700 sm:flex-none sm:px-6"
+              >
+                Fechar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
