@@ -441,11 +441,16 @@ export const DEFAULT_INDICACOES_STAGES: Array<{ name: string; is_won: boolean; i
   { name: 'Não localizado', is_won: false, is_lost: true, is_no_show: true },
 ];
 
-/** Pipeline própria das indicações (configurável na aba Indicadores), separada da de vendas. */
-export const getIndicacoesPipeline = (pipelines: CrmPipeline[]): CrmPipeline | null => {
-  return (
-    pipelines.find((pipeline) => normalizeKey(pipeline.name).includes('indicac')) || null
-  );
+/** Pipeline própria das indicações (configurável na aba Indicadores), separada da de vendas.
+ * Se houver duplicadas ("Indicações" criada mais de uma vez), vence a com
+ * mais etapas; empate fica com a primeira da lista. */
+export const getIndicacoesPipeline = (pipelines: CrmPipeline[], stages?: CrmStage[]): CrmPipeline | null => {
+  const named = pipelines.filter((pipeline) => normalizeKey(pipeline.name).includes('indicac'));
+  if (named.length === 0) return null;
+  if (!stages || stages.length === 0) return named[0];
+  const counts = new Map<string, number>();
+  stages.forEach((stage) => counts.set(stage.pipeline_id, (counts.get(stage.pipeline_id) || 0) + 1));
+  return [...named].sort((a, b) => (counts.get(b.id) || 0) - (counts.get(a.id) || 0))[0];
 };
 
 export const createIndicacoesPipelineWithDefaults = async (
@@ -482,7 +487,7 @@ export const ensureIndicacaoLead = async (
   // Pipeline PRÓPRIA das indicações (configurada na aba Indicadores).
   // Sem ela, a indicação fica cadastrada e o lead nasce quando ela for criada
   // (sincronização no CRM de Indicações) — nunca na pipeline de vendas.
-  const pipeline = getIndicacoesPipeline(pipelines);
+  const pipeline = getIndicacoesPipeline(pipelines, stages);
   if (!pipeline) return null;
   if (!pipeline) return null;
   const firstStage = [...stages]

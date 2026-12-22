@@ -251,7 +251,7 @@ export const Indicadores = () => {
     [indicadores, indicacoes, commissions],
   );
 
-  const indPipeline = useMemo(() => getIndicacoesPipeline(crmPipelines), [crmPipelines]);
+  const indPipeline = useMemo(() => getIndicacoesPipeline(crmPipelines, crmStages), [crmPipelines, crmStages]);
   const indStages = useMemo(() => {
     if (!indPipeline) return [] as CrmStage[];
     return crmStages

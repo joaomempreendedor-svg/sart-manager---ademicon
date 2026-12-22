@@ -412,7 +412,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           gestorTasksRes, gestorTaskCompletionsRes, financialEntriesRes,
           formCadastrosRes, formFilesRes, notificationsRes, teamProductionGoalsRes, teamMembersRes,
           processesRes, processAttachmentsRes, contratosRes, dailyMetricsConfigRes,
-          coldCallLeadsRes, coldCallLogsRes, coldCallConsultantsRes
+          coldCallLeadsRes, coldCallLogsRes, coldCallConsultantsRes,
+          crmPipelinesRes, crmStagesRes, crmFieldsRes, crmLeadsRes
         ] = await Promise.all([
           safeFetch('candidates', { select: 'id, data, created_at, last_updated_at', filters: { user_id: effectiveGestorId } }),
           safeFetch('support_materials', { select: 'id, data', filters: { user_id: effectiveGestorId } }),
@@ -441,7 +442,11 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           safeFetch('daily_metrics_config', { orderBy: 'order_index' }),
           safeFetch('cold_call_leads'),
           safeFetch('cold_call_logs', { orderBy: 'created_at', ascending: false }),
-          safeFetch('cold_call_consultants', { orderBy: 'name', ascending: true })
+          safeFetch('cold_call_consultants', { orderBy: 'name', ascending: true }),
+          safeFetch('crm_pipelines', { filters: { user_id: effectiveGestorId } }),
+          safeFetch('crm_stages', { filters: { user_id: effectiveGestorId }, orderBy: 'order_index' }),
+          safeFetch('crm_fields', { filters: { user_id: effectiveGestorId } }),
+          safeFetch('crm_leads', { filters: { user_id: effectiveGestorId } })
         ]);
 
         if (!candidatesRes.error) {
@@ -507,6 +512,13 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         if (!coldCallLeadsRes.error) setColdCallLeads((coldCallLeadsRes.data || []) as ColdCallLead[]);
         if (!coldCallLogsRes.error) setColdCallLogs((coldCallLogsRes.data || []) as ColdCallLog[]);
         if (!coldCallConsultantsRes.error) setColdCallConsultants((coldCallConsultantsRes.data || []) as ColdCallConsultant[]);
+
+        // CRM (pipelines/etapas/campos/leads): sem isto o estado voltava vazio
+        // a cada abertura e o kanban pedia para "refazer" o pipeline.
+        if (!crmPipelinesRes.error) setCrmPipelines((crmPipelinesRes.data || []) as any);
+        if (!crmStagesRes.error) setCrmStages((crmStagesRes.data || []) as any);
+        if (!crmFieldsRes.error) setCrmFields((crmFieldsRes.data || []) as any);
+        if (!crmLeadsRes.error) setCrmLeads((crmLeadsRes.data || []) as any);
 
         await Promise.all([configPromise, commissionsPromise]);
       } catch (error: any) {

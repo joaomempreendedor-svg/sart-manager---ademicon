@@ -47,7 +47,7 @@ export const IndicadoresCrm: React.FC<IndicadoresCrmProps> = ({ indicacoes, onRe
   const syncAttemptedRef = useRef(false);
 
   // Pipeline própria das indicações (configurada na aba Indicadores).
-  const activePipeline = useMemo(() => getIndicacoesPipeline(crmPipelines), [crmPipelines]);
+  const activePipeline = useMemo(() => getIndicacoesPipeline(crmPipelines, crmStages), [crmPipelines, crmStages]);
 
   const pipelineStages = useMemo(() => {
     if (!activePipeline) return [];
