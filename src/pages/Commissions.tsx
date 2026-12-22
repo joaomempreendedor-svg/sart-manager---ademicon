@@ -2603,8 +2603,8 @@ export const Commissions = () => {
                                           <div className="mt-2 text-xs space-y-1 text-left text-gray-600 dark:text-gray-300">
                                             {c.isIndicadorSale ? (
                                               <>
-                                                <div className="flex justify-between"><span>Gestor:</span> <span className="font-medium text-gray-800 dark:text-gray-100">{formatCurrency(values.man)}</span></div>
                                                 <div className="flex justify-between"><span>Indicador:</span> <span className="font-semibold text-emerald-700 dark:text-emerald-300">{formatCurrency(values.indicador)}</span></div>
+                                                <div className="flex justify-between"><span>Gestor:</span> <span className="font-medium text-gray-800 dark:text-gray-100">{formatCurrency(values.man)}</span></div>
                                               </>
                                             ) : (
                                               <>
