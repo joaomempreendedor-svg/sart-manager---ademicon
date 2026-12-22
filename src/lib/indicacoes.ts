@@ -169,7 +169,9 @@ export const formatIndicadorRates = (
 };
 
 export const getIndicadorRateForInstallment = (rates: IndicadorRates, installmentNumber: number, until13 = false): number => {
-  if (installmentNumber >= 14) return until13 ? 0 : rates.p14_mais;
+  // Terceira faixa vale só na 15ª parcela (a 14ª não tem taxa, como no padrão atual).
+  if (installmentNumber >= 15) return until13 ? 0 : rates.p14_mais;
+  if (installmentNumber === 14) return 0;
   if (installmentNumber >= 11) return rates.p11_13;
   return rates.p1_10;
 };
@@ -444,7 +446,8 @@ export const applyIndicadorSaleConditionToCommission = (
 
   const rateForFaixa = (rates: IndicadorRates | undefined, installment: number): number => {
     if (!rates) return 0;
-    if (installment >= 14) return rates.p14_mais;
+    if (installment >= 15) return rates.p14_mais;
+    if (installment === 14) return 0;
     if (installment >= 11) return rates.p11_13;
     return rates.p1_10;
   };

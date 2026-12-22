@@ -489,7 +489,7 @@ export const Indicadores = () => {
     if (!Number.isFinite(credit) || credit <= 0) return null;
     const ind = linkRates;
     const ges = readLinkGestorRates();
-    const sum = (r?: IndicadorRates, until13 = false) => (r ? r.p1_10 * 10 + r.p11_13 * 3 + (until13 ? 0 : r.p14_mais * 2) : 0);
+    const sum = (r?: IndicadorRates, until13 = false) => (r ? r.p1_10 * 10 + r.p11_13 * 3 + (until13 ? 0 : r.p14_mais) : 0);
     return {
       indicadorTotal: credit * (sum(ind, true) / 100) * 0.8,
       gestorTotal: credit * (sum(ges) / 100) * 0.8,
@@ -678,7 +678,7 @@ export const Indicadores = () => {
             <div className="grid grid-cols-3 gap-2">
               <div><label className="mb-1 block text-[11px] font-bold text-gray-400" htmlFor="def-ges-1">1ª–10ª</label><input id="def-ges-1" inputMode="decimal" value={defGes1} onChange={(e) => setDefGes1(e.target.value)} className={inputClass} placeholder="Ex.: 0,03" /></div>
               <div><label className="mb-1 block text-[11px] font-bold text-gray-400" htmlFor="def-ges-2">11ª–13ª</label><input id="def-ges-2" inputMode="decimal" value={defGes2} onChange={(e) => setDefGes2(e.target.value)} className={inputClass} placeholder="Ex.: 0,06" /></div>
-              <div><label className="mb-1 block text-[11px] font-bold text-gray-400" htmlFor="def-ges-3">14ª+</label><input id="def-ges-3" inputMode="decimal" value={defGes3} onChange={(e) => setDefGes3(e.target.value)} className={inputClass} placeholder="Ex.: 0,1" /></div>
+              <div><label className="mb-1 block text-[11px] font-bold text-gray-400" htmlFor="def-ges-3">15ª</label><input id="def-ges-3" inputMode="decimal" value={defGes3} onChange={(e) => setDefGes3(e.target.value)} className={inputClass} placeholder="Ex.: 0,1" /></div>
             </div>
           </div>
         </div>
@@ -802,7 +802,7 @@ export const Indicadores = () => {
                 <th className="px-4 py-3">Nome</th>
                 <th className="px-4 py-3">Contato</th>
                 <th className="px-4 py-3">Responsável</th>
-                <th className="px-4 py-3 text-right">Coef. % (1–10 / 11–13 / 14+)</th>
+                <th className="px-4 py-3 text-right">Coef. % (1–10 / 11–13)</th>
                 <th className="px-4 py-3">Status</th>
                 <th className="px-4 py-3 text-right">Ações</th>
               </tr>
@@ -1227,7 +1227,7 @@ export const Indicadores = () => {
                         <input id="link-ges-1" inputMode="decimal" value={linkGestor1} onChange={(e) => setLinkGestor1(e.target.value)} className="w-20 rounded-lg border border-gray-300 bg-white px-2 py-1.5 text-sm font-bold text-gray-900 focus:border-brand-500 focus:outline-none dark:border-slate-600 dark:bg-slate-700 dark:text-white" placeholder="0,03" />
                         <label className="text-xs font-semibold text-gray-500 dark:text-gray-400" htmlFor="link-ges-2">11ª–13ª</label>
                         <input id="link-ges-2" inputMode="decimal" value={linkGestor2} onChange={(e) => setLinkGestor2(e.target.value)} className="w-20 rounded-lg border border-gray-300 bg-white px-2 py-1.5 text-sm font-bold text-gray-900 focus:border-brand-500 focus:outline-none dark:border-slate-600 dark:bg-slate-700 dark:text-white" placeholder="0,06" />
-                        <label className="text-xs font-semibold text-gray-500 dark:text-gray-400" htmlFor="link-ges-3">14ª+</label>
+                        <label className="text-xs font-semibold text-gray-500 dark:text-gray-400" htmlFor="link-ges-3">15ª</label>
                         <input id="link-ges-3" inputMode="decimal" value={linkGestor3} onChange={(e) => setLinkGestor3(e.target.value)} className="w-20 rounded-lg border border-gray-300 bg-white px-2 py-1.5 text-sm font-bold text-gray-900 focus:border-brand-500 focus:outline-none dark:border-slate-600 dark:bg-slate-700 dark:text-white" placeholder="0,1" />
                       </div>
                     </div>
@@ -1358,7 +1358,7 @@ export const Indicadores = () => {
                           <input id="crm-ges-1" inputMode="decimal" value={linkGestor1} onChange={(e) => setLinkGestor1(e.target.value)} className="w-20 rounded-lg border border-gray-300 bg-white px-2 py-1.5 text-sm font-bold text-gray-900 focus:border-brand-500 focus:outline-none dark:border-slate-600 dark:bg-slate-700 dark:text-white" placeholder="0,03" />
                           <label className="text-xs font-semibold text-gray-500 dark:text-gray-400" htmlFor="crm-ges-2">11ª–13ª</label>
                           <input id="crm-ges-2" inputMode="decimal" value={linkGestor2} onChange={(e) => setLinkGestor2(e.target.value)} className="w-20 rounded-lg border border-gray-300 bg-white px-2 py-1.5 text-sm font-bold text-gray-900 focus:border-brand-500 focus:outline-none dark:border-slate-600 dark:bg-slate-700 dark:text-white" placeholder="0,06" />
-                          <label className="text-xs font-semibold text-gray-500 dark:text-gray-400" htmlFor="crm-ges-3">14ª+</label>
+                          <label className="text-xs font-semibold text-gray-500 dark:text-gray-400" htmlFor="crm-ges-3">15ª</label>
                           <input id="crm-ges-3" inputMode="decimal" value={linkGestor3} onChange={(e) => setLinkGestor3(e.target.value)} className="w-20 rounded-lg border border-gray-300 bg-white px-2 py-1.5 text-sm font-bold text-gray-900 focus:border-brand-500 focus:outline-none dark:border-slate-600 dark:bg-slate-700 dark:text-white" placeholder="0,1" />
                         </div>
                       </div>

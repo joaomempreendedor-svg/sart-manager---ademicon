@@ -160,7 +160,7 @@ export const IndicadorComissoes = () => {
                   <p className="font-bold text-gray-900 dark:text-white">{formatCurrency(Number(commission.netValue) || 0)}</p>
                 </div>
                 <div>
-                  <p className="text-[11px] font-bold uppercase text-gray-400">Seus coeficientes (1–10 / 11–13 / 14+)</p>
+                  <p className="text-[11px] font-bold uppercase text-gray-400">Seus coeficientes (1–10 / 11–13)</p>
                   <p className="font-bold text-gray-900 dark:text-white">{formatIndicadorRates(coefficientInput, { until13: true })}% do crédito</p>
                 </div>
                 <div>
