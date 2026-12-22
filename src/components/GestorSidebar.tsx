@@ -28,7 +28,6 @@ import {
   PhoneCall,
   Contact,
   Network,
-  SlidersHorizontal,
 } from 'lucide-react';
 
 import { useApp } from '@/context/AppContext';
@@ -81,7 +80,6 @@ export const GestorSidebar: React.FC<GestorSidebarProps> = ({
     { to: `${baseRoute}/team-info`, icon: Network, label: 'Central da Informações da Equipe', roles: ['GESTOR', 'ADMIN', 'SECRETARIA'], section: 'main' },
     { to: `${baseRoute}/commissions`, icon: Banknote, label: 'Comissões', roles: ['GESTOR', 'ADMIN'], section: 'main' },
     { to: `${baseRoute}/indicadores`, icon: Network, label: 'Indicadores', roles: ['GESTOR', 'ADMIN'], section: 'main' },
-    { to: `${baseRoute}/crm-config`, icon: SlidersHorizontal, label: 'Configurações do CRM', roles: ['GESTOR', 'ADMIN'], section: 'main' },
     { to: `${baseRoute}/wallet-clients`, icon: Contact, label: 'Carteira João Müller', roles: ['GESTOR', 'ADMIN', 'SECRETARIA'], section: 'main' },
     { to: `${baseRoute}/financial-panel`, icon: DollarSign, label: 'Financeiro', roles: ['GESTOR', 'ADMIN'], section: 'main' },
     { to: `${baseRoute}/feedbacks`, icon: Star, label: 'Feedbacks', roles: ['GESTOR', 'ADMIN'], section: 'main' },
