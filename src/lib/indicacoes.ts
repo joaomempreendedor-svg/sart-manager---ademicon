@@ -95,6 +95,15 @@ export const deriveIndicacaoStatus = (
   return 'Aguardando atendimento';
 };
 
+/** Comissão vinculada à indicação (pelo commissionId salvo ou pelo indicacaoId na comissão). */
+export const findCommissionForIndicacao = (indicacao: Indicacao, commissions: Commission[]): Commission | undefined => {
+  if (indicacao.commissionId) {
+    const byId = commissions.find((commission) => String(commission.id) === String(indicacao.commissionId));
+    if (byId) return byId;
+  }
+  return commissions.find((commission) => commission.indicacaoId && String(commission.indicacaoId) === String(indicacao.id));
+};
+
 export const getLeadForIndicacao = (indicacao: Indicacao, leads: CrmLead[]) =>
   indicacao.crmLeadId ? leads.find((lead) => lead.id === indicacao.crmLeadId) : undefined;
 

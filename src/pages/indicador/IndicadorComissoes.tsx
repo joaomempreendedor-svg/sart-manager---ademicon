@@ -3,7 +3,7 @@ import { Banknote, CalendarDays, Loader2 } from 'lucide-react';
 
 import { useApp } from '@/context/AppContext';
 import { useAuth } from '@/context/AuthContext';
-import { fetchIndicacoes, formatIndicadorRates, getIndicadorCommissionTotals, getIndicadorMonthlyAmounts, getIndicadorPrevia } from '@/lib/indicacoes';
+import { fetchIndicacoes, findCommissionForIndicacao, formatIndicadorRates, getIndicadorCommissionTotals, getIndicadorMonthlyAmounts, getIndicadorPrevia } from '@/lib/indicacoes';
 import { Indicacao } from '@/types';
 
 const formatCurrency = (value: number) =>
@@ -61,7 +61,7 @@ export const IndicadorComissoes = () => {
       indicacoes
         .filter((indicacao) => indicacao.commissionId)
         .map((indicacao) => {
-          const commission = commissionsById.get(String(indicacao.commissionId));
+          const commission = findCommissionForIndicacao(indicacao, commissions);
           if (!commission) return null;
           const coefficientInput = {
             rates: indicacao.indicadorRates ?? commission.indicadorRates ?? myMember?.indicadorRates,

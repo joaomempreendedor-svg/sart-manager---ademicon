@@ -41,6 +41,7 @@ import {
   updateIndicacao,
   buildCommissionFromLead,
   applyIndicadorSaleConditionToCommission,
+  findCommissionForIndicacao,
   undoIndicadorSaleCondition,
   createIndicacoesPipelineWithDefaults,
   getIndicacoesPipeline,
@@ -51,6 +52,13 @@ import { Commission, CrmStage, Indicacao, IndicadorRates, TeamMember } from '@/t
 
 const formatCurrency = (value: number) =>
   (Number.isFinite(value) ? value : 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+
+const normalizeKey = (value: string) =>
+  String(value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
 
 const formatDateBR = (value?: string) => {
   if (!value) return '—';
@@ -198,7 +206,7 @@ export const Indicadores = () => {
     indicacoes.forEach((indicacao) => {
       if (matchesPeriod(indicacao.created_at)) indicacoesPeriodo += 1;
       if (!indicacao.commissionId) return;
-      const commission = commissionsById.get(String(indicacao.commissionId));
+      const commission = findCommissionForIndicacao(indicacao, commissions);
       if (!commission || !matchesPeriod(commission.date)) return;
       const member = memberByAuthId.get(indicacao.indicadorId);
       const totals = getIndicadorCommissionTotals(commission, {
@@ -532,10 +540,6 @@ export const Indicadores = () => {
       toast.error('Informe o valor do crédito vendido/proposto.');
       return;
     }
-    if (!crmConsultorId) {
-      toast.error('Selecione o consultor responsável pela venda.');
-      return;
-    }
     if (!crmGrupo.trim() || !crmCota.trim() || !crmPv) {
       toast.error('Preencha grupo, cota e PV da venda.');
       return;
@@ -557,7 +561,7 @@ export const Indicadores = () => {
       grupo: crmGrupo.trim(),
       cota: crmCota.trim(),
       pv: crmPv,
-      consultorNome: consultor?.name || 'Não informado',
+      consultorNome: consultor?.name || '',
       gestorNome: resolveMemberName(teamMembers, member?.indicadorResponsavelId) || undefined,
       indicadorNome: member?.name || linkingIndicacao.indicadorNome || 'Indicador',
       indRates: linkRates,
@@ -901,7 +905,7 @@ export const Indicadores = () => {
                 const member = memberByAuthId.get(indicacao.indicadorId);
                 const lead = getLeadForIndicacao(indicacao, crmLeads);
                 const status = deriveIndicacaoStatus(indicacao, lead, getStageForLead(lead, crmStages));
-                const commission = indicacao.commissionId ? commissionsById.get(String(indicacao.commissionId)) : undefined;
+                const commission = findCommissionForIndicacao(indicacao, commissions);
                 return (
                   <tr key={indicacao.id}>
                     <td className="px-4 py-3">
@@ -1222,6 +1226,11 @@ export const Indicadores = () => {
                       </div>
                     </div>
                   </div>
+                  {selectedLinkCommission && normalizeKey(selectedLinkCommission.clientName) !== normalizeKey(linkingIndicacao.nomeIndicado) && (
+                    <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-700 dark:bg-amber-900/20 dark:text-amber-300">
+                      Atenção: o cliente desta comissão ({selectedLinkCommission.clientName}) é diferente do nome indicado ({linkingIndicacao.nomeIndicado}). Confira se é a venda certa antes de confirmar.
+                    </p>
+                  )}
                   {selectedLinkCommission && linkPreview && (
                     <p className="mt-2 text-xs font-semibold text-gray-600 dark:text-gray-300">
                       Indicador recebe <strong className="text-green-700 dark:text-green-300">{formatCurrency(linkPreview.total)}</strong>
@@ -1319,9 +1328,9 @@ export const Indicadores = () => {
                         </select>
                       </div>
                       <div>
-                        <label className={labelClass} htmlFor="crm-consultor">Consultor *</label>
+                        <label className={labelClass} htmlFor="crm-consultor">Consultor (opcional)</label>
                         <select id="crm-consultor" value={crmConsultorId} onChange={(e) => setCrmConsultorId(e.target.value)} className={inputClass}>
-                          <option value="">Selecionar consultor</option>
+                          <option value="">Sem consultor (venda de indicador)</option>
                           {consultores.map((consultor) => (
                             <option key={consultor.id} value={consultor.authUserId || ''}>
                               {consultor.name}

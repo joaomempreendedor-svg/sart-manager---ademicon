@@ -31,6 +31,7 @@ import {
   formatIndicadorRates,
   getIndicadorCommissionTotals,
   getIndicadorMonthlyAmounts,
+  findCommissionForIndicacao,
   getIndicadorPrevia,
   getLeadForIndicacao,
   getStageForLead,
@@ -124,7 +125,7 @@ export const IndicadorDashboard = () => {
 
     indicacoes.forEach((indicacao) => {
       if (!indicacao.commissionId) return;
-      const commission = commissionsById.get(String(indicacao.commissionId));
+      const commission = findCommissionForIndicacao(indicacao, commissions);
       if (!commission) return;
       const result = getIndicadorCommissionTotals(commission, {
         rates: indicacao.indicadorRates ?? commission.indicadorRates ?? myMember?.indicadorRates,

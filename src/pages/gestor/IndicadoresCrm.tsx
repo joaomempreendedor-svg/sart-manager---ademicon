@@ -7,12 +7,15 @@ import {
   createIndicacoesPipelineWithDefaults,
   DEFAULT_INDICACOES_STAGES,
   formatIndicadorRates,
+  applyIndicadorSaleConditionToCommission,
+  findCommissionForIndicacao,
   getIndicadorCommissionTotals,
   deriveIndicacaoStatus,
   ensureIndicacaoLead,
   getIndicacoesPipeline,
   getLeadForIndicacao,
   getStageForLead,
+  updateIndicacao,
   resolveMemberName,
 } from '@/lib/indicacoes';
 import { Indicacao, TeamMember } from '@/types';
@@ -43,7 +46,7 @@ interface IndicadoresCrmProps {
  * Arrastar o card ou usar o seletor de etapa move a indicação no pipeline.
  */
 export const IndicadoresCrm: React.FC<IndicadoresCrmProps> = ({ indicacoes, onReloadIndicacoes, onLinkSale, onUnlinkSale }) => {
-  const { crmPipelines, crmStages, crmLeads, teamMembers, commissions, addCrmLead, updateCrmLead, addCrmPipeline, addCrmStage } = useApp();
+  const { crmPipelines, crmStages, crmLeads, teamMembers, commissions, addCrmLead, updateCrmLead, updateCommission, addCrmPipeline, addCrmStage } = useApp();
   const [isSyncing, setIsSyncing] = useState(false);
   const [dragOverStageId, setDragOverStageId] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
@@ -76,6 +79,15 @@ export const IndicadoresCrm: React.FC<IndicadoresCrmProps> = ({ indicacoes, onRe
     let changed = 0;
     try {
       for (const indicacao of indicacoes) {
+        if (!indicacao.commissionId) {
+          const linkedCommission = commissions.find((c) => c.indicacaoId && String(c.indicacaoId) === String(indicacao.id));
+          if (linkedCommission) {
+            try {
+              await updateIndicacao(indicacao.id, { commissionId: String(linkedCommission.id) });
+              changed += 1;
+            } catch { /* segue */ }
+          }
+        }
         const lead = getLeadForIndicacao(indicacao, crmLeads);
         if (!lead) {
           try {
@@ -169,9 +181,38 @@ export const IndicadoresCrm: React.FC<IndicadoresCrmProps> = ({ indicacoes, onRe
   const selectedStage = getStageForLead(selectedLead, crmStages);
   const selectedStatus = selectedIndicacao ? deriveIndicacaoStatus(selectedIndicacao, selectedLead, selectedStage) : null;
   const selectedIndicador = selectedIndicacao ? memberByAuthId.get(selectedIndicacao.indicadorId) : undefined;
-  const selectedCommission = selectedIndicacao?.commissionId
-    ? commissions.find((commission) => String(commission.id) === String(selectedIndicacao.commissionId))
+  const selectedCommission = selectedIndicacao
+    ? findCommissionForIndicacao(selectedIndicacao, commissions)
     : undefined;
+  const selectedLeadCredit = Number(selectedLead?.sold_credit_value) || 0;
+  const commissionCreditMismatch = !!(
+    selectedCommission &&
+    selectedLeadCredit > 0 &&
+    Math.abs((Number(selectedCommission.value) || 0) - selectedLeadCredit) > 0.01
+  );
+
+  const handleSyncCommissionCredit = async () => {
+    if (!selectedIndicacao || !selectedCommission || selectedLeadCredit <= 0) return;
+    try {
+      const applied = applyIndicadorSaleConditionToCommission(
+        { ...selectedCommission, value: selectedLeadCredit },
+        {
+          indicadorNome: selectedCommission.indicadorNome || selectedIndicacao.indicadorNome || 'Indicador',
+          indicadorAuthId: selectedIndicacao.indicadorId,
+          indicacaoId: selectedIndicacao.id,
+          indRates: selectedIndicacao.indicadorRates ?? selectedCommission.indicadorRates,
+          gestorRates: selectedIndicacao.indicadorGestorRates ?? selectedCommission.indicadorGestorRates,
+        },
+      );
+      await updateCommission(selectedCommission.db_id || selectedCommission.id, {
+        ...applied,
+        value: selectedLeadCredit,
+      });
+      toast.success('Crédito da comissão atualizado para o valor vendido no CRM!');
+    } catch {
+      toast.error('Erro ao atualizar o crédito da comissão.');
+    }
+  };
   const selectedCommissionTotals = selectedIndicacao && selectedCommission
     ? getIndicadorCommissionTotals(selectedCommission, {
         rates: selectedIndicacao.indicadorRates ?? selectedCommission.indicadorRates,
@@ -443,6 +484,19 @@ export const IndicadoresCrm: React.FC<IndicadoresCrmProps> = ({ indicacoes, onRe
                       <div><p className="text-[11px] font-bold uppercase text-gray-400">Do indicador (total)</p><p className="font-bold text-green-700 dark:text-green-300">{selectedCommissionTotals.total.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</p></div>
                       <div><p className="text-[11px] font-bold uppercase text-gray-400">Recebido / a receber</p><p className="font-bold text-gray-900 dark:text-white">{selectedCommissionTotals.recebidas.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })} / {selectedCommissionTotals.aReceber.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</p></div>
                     </div>
+                    {commissionCreditMismatch && (
+                      <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800 dark:border-amber-700/60 dark:bg-amber-900/20 dark:text-amber-200">
+                        <span>
+                          O lead foi vendido por {selectedLeadCredit.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}, mas a comissão vinculada está com crédito de {(Number(selectedCommission.value) || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}.
+                        </span>
+                        <button
+                          onClick={() => void handleSyncCommissionCredit()}
+                          className="rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-black text-white transition hover:bg-amber-600"
+                        >
+                          Atualizar crédito da comissão
+                        </button>
+                      </div>
+                    )}
                     <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
                       Coeficiente aplicado: {formatIndicadorRates({ rates: selectedIndicacao.indicadorRates ?? selectedCommission.indicadorRates, coefficient: selectedIndicacao.coeficienteAplicado ?? selectedCommission.indicadorCoefficient })}
                     </p>

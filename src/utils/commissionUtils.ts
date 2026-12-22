@@ -10,7 +10,7 @@ export const getOverallStatus = (details: Record<string, InstallmentInfo>): Comm
 
 type CommissionMissingInfoSource = Pick<
   Commission,
-  'clientName' | 'date' | 'value' | 'managerName' | 'consultant' | 'angelName' | 'missingInfo'
+  'clientName' | 'date' | 'value' | 'managerName' | 'consultant' | 'angelName' | 'missingInfo' | 'isIndicadorSale'
 >;
 
 /**
@@ -33,7 +33,9 @@ export const getCommissionMissingInfo = (commission: CommissionMissingInfoSource
     'Gestor',
     hasText(commission.managerName) && commission.managerName.trim().toUpperCase() !== 'N/A',
   );
-  setField('Consultor', hasText(commission.consultant));
+  // Venda do tipo Indicador não tem consultor por definição (só gestor + indicador).
+  if (!commission.isIndicadorSale) setField('Consultor', hasText(commission.consultant));
+  else missing.delete('Consultor');
 
   // "Anjo" só é pendência quando a venda foi marcada com anjo e o nome ficou vazio.
   if (hasText(commission.angelName)) missing.delete('Anjo');
