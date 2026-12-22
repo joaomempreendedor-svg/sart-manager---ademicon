@@ -12,7 +12,7 @@ const formatCurrency = (value: number) =>
 const getIndicadorRateForInstallment = (commission: Commission, installment: number): number => {
   const rates = commission.indicadorRates;
   if (rates) {
-    if (installment >= 14) return (Number(rates.p14_mais) || 0) / 100;
+    if (installment >= 14) return 0;
     if (installment >= 11) return (Number(rates.p11_13) || 0) / 100;
     return (Number(rates.p1_10) || 0) / 100;
   }

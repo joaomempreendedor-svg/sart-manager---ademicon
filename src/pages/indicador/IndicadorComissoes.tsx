@@ -67,7 +67,7 @@ export const IndicadorComissoes = () => {
             rates: indicacao.indicadorRates ?? commission.indicadorRates ?? myMember?.indicadorRates,
             coefficient: indicacao.coeficienteAplicado ?? commission.indicadorCoefficient ?? myMember?.commissionCoefficient,
           };
-          return { indicacao, commission, coefficientInput, totals: getIndicadorCommissionTotals(commission, coefficientInput) };
+          return { indicacao, commission, coefficientInput, totals: getIndicadorCommissionTotals(commission, coefficientInput, { until13: true }) };
         })
         .filter(Boolean) as Array<{
         indicacao: Indicacao;
@@ -161,7 +161,7 @@ export const IndicadorComissoes = () => {
                 </div>
                 <div>
                   <p className="text-[11px] font-bold uppercase text-gray-400">Seus coeficientes (1–10 / 11–13 / 14+)</p>
-                  <p className="font-bold text-gray-900 dark:text-white">{formatIndicadorRates(coefficientInput)}% do crédito</p>
+                  <p className="font-bold text-gray-900 dark:text-white">{formatIndicadorRates(coefficientInput, { until13: true })}% do crédito</p>
                 </div>
                 <div>
                   <p className="text-[11px] font-bold uppercase text-gray-400">Sua comissão total</p>

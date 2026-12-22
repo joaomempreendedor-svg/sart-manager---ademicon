@@ -84,7 +84,7 @@ export const IndicadorDashboard = () => {
     rates: myMember?.indicadorRates,
     coefficient: myMember?.commissionCoefficient,
   };
-  const hasDefaultCoefficient = formatIndicadorRates(defaultCoefficientInput) !== '—';
+  const hasDefaultCoefficient = formatIndicadorRates(defaultCoefficientInput, { until13: true }) !== '—';
 
   const loadIndicacoes = async () => {
     setIsLoading(true);
@@ -128,7 +128,7 @@ export const IndicadorDashboard = () => {
       const result = getIndicadorCommissionTotals(commission, {
         rates: indicacao.indicadorRates ?? commission.indicadorRates ?? myMember?.indicadorRates,
         coefficient: indicacao.coeficienteAplicado ?? commission.indicadorCoefficient ?? myMember?.commissionCoefficient,
-      });
+      }, { until13: true });
       recebidas += result.recebidas;
       aReceber += result.aReceber;
       volume += Number(commission.value) || 0;

@@ -175,7 +175,7 @@ export const IndicadoresCrm: React.FC<IndicadoresCrmProps> = ({ indicacoes, onRe
     ? getIndicadorCommissionTotals(selectedCommission, {
         rates: selectedIndicacao.indicadorRates ?? selectedCommission.indicadorRates,
         coefficient: selectedIndicacao.coeficienteAplicado ?? selectedCommission.indicadorCoefficient,
-      })
+      }, { until13: true })
     : null;
   const selectedWhatsAppPhone = (() => {
     const digits = String(selectedIndicacao?.telefone || '').replace(/\D/g, '');
@@ -402,7 +402,7 @@ export const IndicadoresCrm: React.FC<IndicadoresCrmProps> = ({ indicacoes, onRe
                   <div><dt className="text-[11px] uppercase text-gray-400">Nome</dt><dd className="font-bold text-brand-700 dark:text-brand-300">{selectedIndicador?.name || selectedIndicacao.indicadorNome || '—'}</dd></div>
                   <div><dt className="text-[11px] uppercase text-gray-400">Contato</dt><dd className="text-sm text-gray-700 dark:text-gray-200">{selectedIndicador?.phone || '—'}{selectedIndicador?.email ? ` • ${selectedIndicador.email}` : ''}</dd></div>
                   <div><dt className="text-[11px] uppercase text-gray-400">Gestor responsável</dt><dd className="text-sm text-gray-700 dark:text-gray-200">{resolveMemberName(teamMembers, selectedIndicador?.indicadorResponsavelId) || '—'}</dd></div>
-                  <div><dt className="text-[11px] uppercase text-gray-400">Coeficiente dele (1–10 / 11–13 / 14+)</dt><dd className="text-sm font-bold text-gray-900 dark:text-white">{formatIndicadorRates({ rates: selectedIndicador?.indicadorRates, coefficient: selectedIndicador?.commissionCoefficient })}</dd></div>
+                  <div><dt className="text-[11px] uppercase text-gray-400">Coeficiente dele (1–10 / 11–13 / 14+)</dt><dd className="text-sm font-bold text-gray-900 dark:text-white">{formatIndicadorRates({ rates: selectedIndicador?.indicadorRates, coefficient: selectedIndicador?.commissionCoefficient }, { until13: true })}</dd></div>
                 </dl>
               </section>
 

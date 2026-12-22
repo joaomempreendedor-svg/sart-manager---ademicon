@@ -176,7 +176,6 @@ export const Commissions = () => {
   const [allIndicacoesList, setAllIndicacoesList] = useState<Indicacao[]>([]);
   const [indRate1, setIndRate1] = useState('');
   const [indRate2, setIndRate2] = useState('');
-  const [indRate3, setIndRate3] = useState('');
   const [indGestor1, setIndGestor1] = useState('');
   const [indGestor2, setIndGestor2] = useState('');
   const [indGestor3, setIndGestor3] = useState('');
@@ -1463,7 +1462,7 @@ export const Commissions = () => {
   };
 
   const parseIndFaixas = () => {
-    const rates = { p1_10: parseFaixa(indRate1), p11_13: parseFaixa(indRate2), p14_mais: parseFaixa(indRate3) };
+    const rates = { p1_10: parseFaixa(indRate1), p11_13: parseFaixa(indRate2), p14_mais: 0 };
     return rates.p1_10 > 0 || rates.p11_13 > 0 || rates.p14_mais > 0 ? rates : undefined;
   };
 
@@ -1482,7 +1481,6 @@ export const Commissions = () => {
     const indRates = commission.indicadorRates || member?.indicadorRates || indicadorDefaultCommission?.indicadorRates;
     setIndRate1(indRates?.p1_10 ? String(indRates.p1_10) : commission.indicadorCoefficient ? String(commission.indicadorCoefficient) : '');
     setIndRate2(indRates?.p11_13 ? String(indRates.p11_13) : commission.indicadorCoefficient ? String(commission.indicadorCoefficient) : '');
-    setIndRate3(indRates?.p14_mais ? String(indRates.p14_mais) : commission.indicadorCoefficient ? String(commission.indicadorCoefficient) : '');
     const gesRates = commission.indicadorGestorRates || indicadorDefaultCommission?.gestorRates;
     setIndGestor1(gesRates?.p1_10 ? String(gesRates.p1_10) : '');
     setIndGestor2(gesRates?.p11_13 ? String(gesRates.p11_13) : '');
@@ -2531,7 +2529,7 @@ export const Commissions = () => {
                                       const totals = getIndicadorCommissionTotals(c, {
                                         rates: c.indicadorRates,
                                         coefficient: c.indicadorCoefficient,
-                                      });
+                                      }, { until13: true });
                                       return (
                                         <>
                                           <span>Total dele: {formatCurrency(totals.total)}</span>
@@ -2969,7 +2967,6 @@ export const Commissions = () => {
                   <div className="space-y-2">
                     <div className="flex items-center gap-2"><label className="w-20 text-xs font-semibold text-gray-500 dark:text-gray-400" htmlFor="hist-ind-1">1ª–10ª</label><input id="hist-ind-1" inputMode="decimal" value={indRate1} onChange={(e) => setIndRate1(e.target.value)} className="w-full rounded-lg border border-gray-300 bg-white px-2 py-1.5 text-sm font-bold text-gray-900 dark:border-slate-600 dark:bg-slate-700 dark:text-white" placeholder="0,05" /></div>
                     <div className="flex items-center gap-2"><label className="w-20 text-xs font-semibold text-gray-500 dark:text-gray-400" htmlFor="hist-ind-2">11ª–13ª</label><input id="hist-ind-2" inputMode="decimal" value={indRate2} onChange={(e) => setIndRate2(e.target.value)} className="w-full rounded-lg border border-gray-300 bg-white px-2 py-1.5 text-sm font-bold text-gray-900 dark:border-slate-600 dark:bg-slate-700 dark:text-white" placeholder="0,08" /></div>
-                    <div className="flex items-center gap-2"><label className="w-20 text-xs font-semibold text-gray-500 dark:text-gray-400" htmlFor="hist-ind-3">14ª+</label><input id="hist-ind-3" inputMode="decimal" value={indRate3} onChange={(e) => setIndRate3(e.target.value)} className="w-full rounded-lg border border-gray-300 bg-white px-2 py-1.5 text-sm font-bold text-gray-900 dark:border-slate-600 dark:bg-slate-700 dark:text-white" placeholder="0,1" /></div>
                   </div>
                 </div>
                 <div className="rounded-xl bg-amber-50 p-3 dark:bg-amber-900/20">
@@ -2983,7 +2980,7 @@ export const Commissions = () => {
               </div>
 
               {(() => {
-                const indTotals = getIndicadorCommissionTotals(indLinkCommission, { rates: parseIndFaixas() });
+                const indTotals = getIndicadorCommissionTotals(indLinkCommission, { rates: parseIndFaixas() }, { until13: true });
                 const gesTotals = getIndicadorCommissionTotals(indLinkCommission, { rates: parseGestorFaixas() });
                 if (!parseIndFaixas() && !parseGestorFaixas()) return null;
                 return (

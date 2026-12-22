@@ -156,15 +156,20 @@ export const resolveIndicadorRates = (
   return undefined;
 };
 
-export const formatIndicadorRates = (input?: IndicadorCoefficientInput | IndicadorRates | number): string => {
+export const formatIndicadorRates = (
+  input?: IndicadorCoefficientInput | IndicadorRates | number,
+  opts?: { until13?: boolean },
+): string => {
   const rates = resolveIndicadorRates(input);
   if (!rates) return '—';
   const fmt = (value: number) => value.toLocaleString('pt-BR', { maximumFractionDigits: 4 });
-  return `${fmt(rates.p1_10)} / ${fmt(rates.p11_13)} / ${fmt(rates.p14_mais)}`;
+  return opts?.until13
+    ? `${fmt(rates.p1_10)} / ${fmt(rates.p11_13)}`
+    : `${fmt(rates.p1_10)} / ${fmt(rates.p11_13)} / ${fmt(rates.p14_mais)}`;
 };
 
-export const getIndicadorRateForInstallment = (rates: IndicadorRates, installmentNumber: number): number => {
-  if (installmentNumber >= 14) return rates.p14_mais;
+export const getIndicadorRateForInstallment = (rates: IndicadorRates, installmentNumber: number, until13 = false): number => {
+  if (installmentNumber >= 14) return until13 ? 0 : rates.p14_mais;
   if (installmentNumber >= 11) return rates.p11_13;
   return rates.p1_10;
 };
@@ -172,6 +177,7 @@ export const getIndicadorRateForInstallment = (rates: IndicadorRates, installmen
 export const getIndicadorCommissionTotals = (
   commission: Commission,
   coefficientInput?: IndicadorCoefficientInput | IndicadorRates | number,
+  opts?: { until13?: boolean },
 ): IndicadorCommissionTotals => {
   const credit = Number(commission.value) || 0;
   const rates = resolveIndicadorRates(coefficientInput);
@@ -188,7 +194,7 @@ export const getIndicadorCommissionTotals = (
     Object.entries(commission.installmentDetails || {}).forEach(([num, info]) => {
       if (info.status === 'Cancelado') return;
       const installmentNumber = parseInt(num, 10) || 0;
-      const value = credit * (getIndicadorRateForInstallment(rates, installmentNumber) / 100) * COMMISSION_TAX_MULTIPLIER;
+      const value = credit * (getIndicadorRateForInstallment(rates, installmentNumber, opts?.until13) / 100) * COMMISSION_TAX_MULTIPLIER;
       total += value;
       if (installmentNumber === 1) perInstallment = value;
       if (info.status === 'Pago') {
@@ -229,7 +235,7 @@ export const getIndicadorPrevia = (
   const rates = resolveIndicadorRates(coefficientInput);
   if (!rates) return 0;
   // Estimado sobre o padrão atual de 15 parcelas (10 + 3 + 2).
-  const rateSumPercentPoints = rates.p1_10 * 10 + rates.p11_13 * 3 + rates.p14_mais * 2;
+  const rateSumPercentPoints = rates.p1_10 * 10 + rates.p11_13 * 3;
 
   const stagesById = new Map(stages.map((stage) => [stage.id, stage]));
   let total = 0;
@@ -468,7 +474,7 @@ export const applyIndicadorSaleConditionToCommission = (
     const rule = rules.find((item) => installment >= item.startInstallment && installment <= item.endInstallment);
     if (!rule) continue;
     managerGross += credit * ((Number(rule.managerRate) || 0) / 100);
-    indicadorGross += credit * (rateForFaixa(indRates, installment) / 100);
+    indicadorGross += credit * ((installment >= 14 ? 0 : rateForFaixa(indRates, installment)) / 100);
   }
 
   return {
@@ -516,6 +522,7 @@ export const undoIndicadorSaleCondition = (commission: Commission): Partial<Comm
 
 /** Valor líquido do indicador numa parcela (0 quando a venda não é de indicador). */
 export const getIndicadorInstallmentValue = (commission: Commission, installmentNumber: number): number => {
+  if (installmentNumber >= 14) return 0;
   if (!commission.indicadorNome && !commission.indicadorRates && commission.indicadorCoefficient === undefined) return 0;
   const rates = resolveIndicadorRates({ rates: commission.indicadorRates, coefficient: commission.indicadorCoefficient });
   if (!rates) return 0;
