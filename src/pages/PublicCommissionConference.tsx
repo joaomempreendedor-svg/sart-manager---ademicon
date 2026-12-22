@@ -147,6 +147,14 @@ const PublicCommissionConference = () => {
       return;
     }
 
+    // Reserva: vendas vinculadas antes do snapshot usam a comissão padrão do programa.
+    const { data: appConfig } = await supabase
+      .from('app_config')
+      .select('data')
+      .eq('user_id', ownerId)
+      .maybeSingle();
+    const defaultIndicadorRates = (appConfig?.data as any)?.indicadorDefaultCommission?.indicadorRates;
+
     const results: CommissionWithRole[] = [];
 
     (data || []).forEach(item => {
@@ -165,6 +173,10 @@ const PublicCommissionConference = () => {
 
       if (commission.angelName === matchedName) {
         results.push({ ...full, myRole: 'angel', myValue: commission.angelValue || 0 });
+      }
+
+      if (commission.indicadorNome && !commission.indicadorRates && commission.indicadorCoefficient === undefined && defaultIndicadorRates) {
+        commission.indicadorRates = defaultIndicadorRates;
       }
 
       if (commission.indicadorNome && commission.indicadorNome === matchedName) {

@@ -42,6 +42,7 @@ import {
   buildCommissionFromLead,
   applyIndicadorSaleConditionToCommission,
   findCommissionForIndicacao,
+  getEffectiveIndicadorRates,
   undoIndicadorSaleCondition,
   createIndicacoesPipelineWithDefaults,
   getIndicacoesPipeline,
@@ -210,8 +211,7 @@ export const Indicadores = () => {
       if (!commission || !matchesPeriod(commission.date)) return;
       const member = memberByAuthId.get(indicacao.indicadorId);
       const totals = getIndicadorCommissionTotals(commission, {
-        rates: indicacao.indicadorRates ?? commission.indicadorRates ?? member?.indicadorRates,
-        coefficient: indicacao.coeficienteAplicado ?? commission.indicadorCoefficient ?? member?.commissionCoefficient,
+        rates: getEffectiveIndicadorRates(commission, indicacao, member, indicadorDefaultCommission),
       }, { until13: true });
       vendasPeriodo += 1;
       volumePeriodo += Number(commission.value) || 0;

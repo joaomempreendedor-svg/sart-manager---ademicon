@@ -3,7 +3,7 @@ import { Banknote, CalendarDays, Loader2 } from 'lucide-react';
 
 import { useApp } from '@/context/AppContext';
 import { useAuth } from '@/context/AuthContext';
-import { fetchIndicacoes, findCommissionForIndicacao, formatIndicadorRates, getIndicadorCommissionTotals, getIndicadorMonthlyAmounts, getIndicadorPrevia } from '@/lib/indicacoes';
+import { fetchIndicacoes, findCommissionForIndicacao, formatIndicadorRates, getEffectiveIndicadorRates, getIndicadorCommissionTotals, getIndicadorMonthlyAmounts, getIndicadorPrevia } from '@/lib/indicacoes';
 import { Indicacao } from '@/types';
 
 const formatCurrency = (value: number) =>
@@ -24,7 +24,7 @@ const formatCompetence = (competenceMonth?: string) => {
 
 export const IndicadorComissoes = () => {
   const { user } = useAuth();
-  const { commissions, crmLeads, crmStages, teamMembers } = useApp();
+  const { commissions, crmLeads, crmStages, teamMembers, indicadorDefaultCommission } = useApp();
   const [indicacoes, setIndicacoes] = useState<Indicacao[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
@@ -64,8 +64,7 @@ export const IndicadorComissoes = () => {
           const commission = findCommissionForIndicacao(indicacao, commissions);
           if (!commission) return null;
           const coefficientInput = {
-            rates: indicacao.indicadorRates ?? commission.indicadorRates ?? myMember?.indicadorRates,
-            coefficient: indicacao.coeficienteAplicado ?? commission.indicadorCoefficient ?? myMember?.commissionCoefficient,
+            rates: getEffectiveIndicadorRates(commission, indicacao, myMember, indicadorDefaultCommission),
           };
           return { indicacao, commission, coefficientInput, totals: getIndicadorCommissionTotals(commission, coefficientInput, { until13: true }) };
         })

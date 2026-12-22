@@ -185,6 +185,29 @@ export const getIndicadorRateForInstallment = (rates: IndicadorRates, installmen
   return rates.p1_10;
 };
 
+/**
+ * Percentuais efetivos do indicador para uma venda, em ordem de prioridade:
+ * snapshot da comissão → snapshot da indicação → cadastro do indicador →
+ * padrão global do programa → coeficiente único legado.
+ * Cobre vendas vinculadas antes da configuração do padrão existir.
+ */
+export const getEffectiveIndicadorRates = (
+  commission: Commission,
+  indicacao?: Indicacao,
+  member?: TeamMember | null,
+  defaultCommission?: { indicadorRates?: IndicadorRates; gestorRates?: IndicadorRates },
+): IndicadorRates | undefined => {
+  return (
+    resolveIndicadorRates(commission.indicadorRates) ||
+    resolveIndicadorRates(indicacao?.indicadorRates) ||
+    resolveIndicadorRates(member?.indicadorRates) ||
+    resolveIndicadorRates(defaultCommission?.indicadorRates) ||
+    resolveIndicadorRates(commission.indicadorCoefficient) ||
+    resolveIndicadorRates(indicacao?.coeficienteAplicado) ||
+    resolveIndicadorRates(member?.commissionCoefficient)
+  );
+};
+
 export const getIndicadorCommissionTotals = (
   commission: Commission,
   coefficientInput?: IndicadorCoefficientInput | IndicadorRates | number,

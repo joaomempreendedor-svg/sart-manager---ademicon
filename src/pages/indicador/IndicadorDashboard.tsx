@@ -32,6 +32,7 @@ import {
   getIndicadorCommissionTotals,
   getIndicadorMonthlyAmounts,
   findCommissionForIndicacao,
+  getEffectiveIndicadorRates,
   getIndicadorPrevia,
   getLeadForIndicacao,
   getStageForLead,
@@ -62,7 +63,7 @@ const statusClasses: Record<string, string> = {
 
 export const IndicadorDashboard = () => {
   const { user } = useAuth();
-  const { commissions, crmLeads, crmStages, crmPipelines, teamMembers, addCrmLead } = useApp();
+  const { commissions, crmLeads, crmStages, crmPipelines, teamMembers, addCrmLead, indicadorDefaultCommission } = useApp();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -128,8 +129,7 @@ export const IndicadorDashboard = () => {
       const commission = findCommissionForIndicacao(indicacao, commissions);
       if (!commission) return;
       const result = getIndicadorCommissionTotals(commission, {
-        rates: indicacao.indicadorRates ?? commission.indicadorRates ?? myMember?.indicadorRates,
-        coefficient: indicacao.coeficienteAplicado ?? commission.indicadorCoefficient ?? myMember?.commissionCoefficient,
+        rates: getEffectiveIndicadorRates(commission, indicacao, myMember, indicadorDefaultCommission),
       }, { until13: true });
       recebidas += result.recebidas;
       aReceber += result.aReceber;

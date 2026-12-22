@@ -9,6 +9,7 @@ import {
   formatIndicadorRates,
   applyIndicadorSaleConditionToCommission,
   findCommissionForIndicacao,
+  getEffectiveIndicadorRates,
   getIndicadorCommissionTotals,
   deriveIndicacaoStatus,
   ensureIndicacaoLead,
@@ -46,7 +47,7 @@ interface IndicadoresCrmProps {
  * Arrastar o card ou usar o seletor de etapa move a indicação no pipeline.
  */
 export const IndicadoresCrm: React.FC<IndicadoresCrmProps> = ({ indicacoes, onReloadIndicacoes, onLinkSale, onUnlinkSale }) => {
-  const { crmPipelines, crmStages, crmLeads, teamMembers, commissions, addCrmLead, updateCrmLead, updateCommission, addCrmPipeline, addCrmStage } = useApp();
+  const { crmPipelines, crmStages, crmLeads, teamMembers, commissions, addCrmLead, updateCrmLead, updateCommission, addCrmPipeline, addCrmStage, indicadorDefaultCommission } = useApp();
   const [isSyncing, setIsSyncing] = useState(false);
   const [dragOverStageId, setDragOverStageId] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
@@ -79,6 +80,24 @@ export const IndicadoresCrm: React.FC<IndicadoresCrmProps> = ({ indicacoes, onRe
     let changed = 0;
     try {
       for (const indicacao of indicacoes) {
+        const linkedCommission = commissions.find((c) => c.indicacaoId && String(c.indicacaoId) === String(indicacao.id))
+          || commissions.find((c) => indicacao.commissionId && String(c.id) === String(indicacao.commissionId));
+        if (linkedCommission && !linkedCommission.indicadorRates && linkedCommission.indicadorCoefficient === undefined) {
+          const member = memberByAuthId.get(indicacao.indicadorId);
+          const effectiveRates = getEffectiveIndicadorRates(linkedCommission, indicacao, member, indicadorDefaultCommission);
+          if (effectiveRates) {
+            try {
+              await updateCommission(linkedCommission.db_id || linkedCommission.id, applyIndicadorSaleConditionToCommission(linkedCommission, {
+                indicadorNome: linkedCommission.indicadorNome || indicacao.indicadorNome || member?.name || 'Indicador',
+                indicadorAuthId: indicacao.indicadorId,
+                indicacaoId: indicacao.id,
+                indRates: effectiveRates,
+                gestorRates: linkedCommission.indicadorGestorRates ?? indicadorDefaultCommission?.gestorRates,
+              }));
+              changed += 1;
+            } catch { /* segue o sync */ }
+          }
+        }
         if (!indicacao.commissionId) {
           const linkedCommission = commissions.find((c) => c.indicacaoId && String(c.indicacaoId) === String(indicacao.id));
           if (linkedCommission) {
@@ -213,11 +232,11 @@ export const IndicadoresCrm: React.FC<IndicadoresCrmProps> = ({ indicacoes, onRe
       toast.error('Erro ao atualizar o crédito da comissão.');
     }
   };
+  const selectedEffectiveRates = selectedIndicacao && selectedCommission
+    ? getEffectiveIndicadorRates(selectedCommission, selectedIndicacao, selectedIndicador, indicadorDefaultCommission)
+    : undefined;
   const selectedCommissionTotals = selectedIndicacao && selectedCommission
-    ? getIndicadorCommissionTotals(selectedCommission, {
-        rates: selectedIndicacao.indicadorRates ?? selectedCommission.indicadorRates,
-        coefficient: selectedIndicacao.coeficienteAplicado ?? selectedCommission.indicadorCoefficient,
-      }, { until13: true })
+    ? getIndicadorCommissionTotals(selectedCommission, { rates: selectedEffectiveRates }, { until13: true })
     : null;
   const selectedWhatsAppPhone = (() => {
     const digits = String(selectedIndicacao?.telefone || '').replace(/\D/g, '');
@@ -498,7 +517,7 @@ export const IndicadoresCrm: React.FC<IndicadoresCrmProps> = ({ indicacoes, onRe
                       </div>
                     )}
                     <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
-                      Coeficiente aplicado: {formatIndicadorRates({ rates: selectedIndicacao.indicadorRates ?? selectedCommission.indicadorRates, coefficient: selectedIndicacao.coeficienteAplicado ?? selectedCommission.indicadorCoefficient })}
+                      Coeficiente aplicado: {formatIndicadorRates({ rates: selectedEffectiveRates }, { until13: true })}
                     </p>
                   </div>
                 ) : (

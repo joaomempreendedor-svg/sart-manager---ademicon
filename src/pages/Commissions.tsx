@@ -6,7 +6,7 @@ import { BlackFridayCondition, Commission, CommissionStatus, CommissionRule, Ins
 import { Trash2, Search, DollarSign, Calendar, Calculator, Save, Table as TableIcon, Car, Home, ChevronDown, MapPin, Percent, Filter, XCircle, Crown, Plus, Wand2, Loader2, FileText, Download, CheckCircle2 as MarkAllPaidIcon, Edit2, CalendarCheck, TrendingUp, Settings2, AlertTriangle, Link, Copy, Upload, Paperclip, Eye, Target, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { EditCommissionModal } from '@/components/EditCommissionModal';
-import { getIndicadorCommissionTotals, getIndicadorInstallmentValue } from '@/lib/indicacoes';
+import { getEffectiveIndicadorRates, getIndicadorCommissionTotals, getIndicadorInstallmentValue } from '@/lib/indicacoes';
 import { MarkInstallmentRangeModal } from '@/components/MarkInstallmentRangeModal';
 import ImportCommissionsModal from '@/components/gestor/ImportCommissionsModal';
 import ImportCommissionPaymentsModal from '@/components/gestor/ImportCommissionPaymentsModal';
@@ -535,9 +535,9 @@ export const Commissions = () => {
     const map = new Map<string, { nome: string; vendas: number; volume: number; total: number; recebidas: number; aReceber: number }>();
     commissions.forEach((commission) => {
       if (!commission.isIndicadorSale || !commission.indicadorNome) return;
+      const indMember = teamMembers.find((m) => (m.authUserId || m.id) === commission.indicadorAuthId || m.name === commission.indicadorNome);
       const totals = getIndicadorCommissionTotals(commission, {
-        rates: commission.indicadorRates,
-        coefficient: commission.indicadorCoefficient,
+        rates: getEffectiveIndicadorRates(commission, undefined, indMember, indicadorDefaultCommission),
       }, { until13: true });
       const existing = map.get(commission.indicadorNome) || { nome: commission.indicadorNome, vendas: 0, volume: 0, total: 0, recebidas: 0, aReceber: 0 };
       existing.vendas += 1;
@@ -2471,9 +2471,9 @@ export const Commissions = () => {
                                   <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-900 dark:border-emerald-800/50 dark:bg-emerald-900/20 dark:text-emerald-200">
                                     <span className="inline-flex items-center gap-1"><Target className="h-3.5 w-3.5" /> Indicador: {c.indicadorNome}</span>
                                     {(() => {
+                                      const indMember = teamMembers.find((m) => (m.authUserId || m.id) === c.indicadorAuthId || m.name === c.indicadorNome);
                                       const totals = getIndicadorCommissionTotals(c, {
-                                        rates: c.indicadorRates,
-                                        coefficient: c.indicadorCoefficient,
+                                        rates: getEffectiveIndicadorRates(c, undefined, indMember, indicadorDefaultCommission),
                                       }, { until13: true });
                                       return (
                                         <>
