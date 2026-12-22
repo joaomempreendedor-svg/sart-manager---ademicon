@@ -40,8 +40,8 @@ import {
   suggestCommissionsForIndicacao,
   updateIndicacao,
   buildCommissionFromLead,
-  applyIndicadorConditionToCommission,
-  buildIndicadorUnlinkUpdate,
+  applyIndicadorSaleConditionToCommission,
+  undoIndicadorSaleCondition,
   createIndicacoesPipelineWithDefaults,
   getIndicacoesPipeline,
 } from '@/lib/indicacoes';
@@ -506,7 +506,7 @@ export const Indicadores = () => {
     setIsLinking(true);
     try {
       const member = memberByAuthId.get(linkingIndicacao.indicadorId);
-      const applied = applyIndicadorConditionToCommission(commission, {
+      const applied = applyIndicadorSaleConditionToCommission(commission, {
         indicadorNome: member?.name || linkingIndicacao.indicadorNome || 'Indicador',
         indicadorAuthId: linkingIndicacao.indicadorId,
         indicacaoId: linkingIndicacao.id,
@@ -594,7 +594,7 @@ export const Indicadores = () => {
         (commission) => String(commission.id) === String(indicacao.commissionId),
       );
       if (linkedCommission) {
-        await updateCommission(linkedCommission.db_id || linkedCommission.id, buildIndicadorUnlinkUpdate(linkedCommission));
+        await updateCommission(linkedCommission.db_id || linkedCommission.id, undoIndicadorSaleCondition(linkedCommission));
       }
       await updateIndicacao(indicacao.id, { commissionId: undefined, coeficienteAplicado: undefined, indicadorRates: undefined, indicadorGestorRates: undefined });
       toast.success('Comissão desvinculada.');

@@ -261,6 +261,17 @@ export interface Commission {
   angelName?: string;
   /** Ponto de venda real (empresa da coluna "Consultor" da planilha). */
   pointOfSale?: string;
+  /** Venda do tipo Indicador: sem consultor e sem anjo; só gestor + indicador. */
+  isIndicadorSale?: boolean;
+  /** Estado anterior da comissão (consultor/anjo/valores) para desfazer o tipo Indicador. */
+  indicadorPrevState?: {
+    angelName?: string;
+    customRules?: CommissionRule[];
+    consultantValue?: number;
+    managerValue?: number;
+    angelValue?: number;
+    netValue?: number;
+  };
   /** Vínculo com o Programa de Indicadores (preenchido pelo gestor ao vincular a venda). */
   indicacaoId?: string;
   indicadorAuthId?: string;

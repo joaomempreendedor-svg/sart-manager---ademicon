@@ -6,7 +6,7 @@ import { BlackFridayCondition, Commission, CommissionStatus, CommissionRule, Ins
 import { Trash2, Search, DollarSign, Calendar, Calculator, Save, Table as TableIcon, Car, Home, ChevronDown, MapPin, Percent, Filter, XCircle, Crown, Plus, Wand2, Loader2, FileText, Download, CheckCircle2 as MarkAllPaidIcon, Edit2, CalendarCheck, TrendingUp, Settings2, AlertTriangle, Link, Copy, Upload, Paperclip, Eye, Target, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { EditCommissionModal } from '@/components/EditCommissionModal';
-import { applyIndicadorConditionToCommission, fetchIndicacoes, getIndicadorCommissionTotals } from '@/lib/indicacoes';
+import { applyIndicadorSaleConditionToCommission, fetchIndicacoes, getIndicadorCommissionTotals, getIndicadorInstallmentValue, undoIndicadorSaleCondition } from '@/lib/indicacoes';
 import { Indicacao } from '@/types';
 import { MarkInstallmentRangeModal } from '@/components/MarkInstallmentRangeModal';
 import ImportCommissionsModal from '@/components/gestor/ImportCommissionsModal';
@@ -136,7 +136,7 @@ const applyBlackFridayConditionToCommission = (
 interface DetailedInstallment {
   commission: Commission;
   installmentNumber: string;
-  values: { cons: number; man: number; angel: number; };
+  values: { cons: number; man: number; angel: number; indicador: number; };
   creditValue: number;
   saleDate: string;
 }
@@ -193,6 +193,7 @@ export const Commissions = () => {
   const [filterNoPaymentCompetence, setFilterNoPaymentCompetence] = useState('');
   const [onlyMissingInfo, setOnlyMissingInfo] = useState(false);
   const [onlyBlackFriday, setOnlyBlackFriday] = useState(false);
+  const [onlyIndicadorSales, setOnlyIndicadorSales] = useState(false);
   const [selectedCommissionIds, setSelectedCommissionIds] = useState<string[]>([]);
 
   const [creditValue, setCreditValue] = useState<string>('');
@@ -260,7 +261,7 @@ export const Commissions = () => {
   const [reportPV, setReportPV] = useState<string[]>([]);
   const [reportData, setReportData] = useState<{
     month: string;
-    totalCommissions: { consultant: number; manager: number; angel: number; total: number; };
+    totalCommissions: { consultant: number; manager: number; angel: number; indicador: number; total: number; };
     detailedInstallments: DetailedInstallment[];
   } | null>(null);
 
@@ -520,6 +521,18 @@ export const Commissions = () => {
     return Array.from(map.values()).sort((a, b) => b.total - a.total);
   }, [reportData]);
 
+  const reportIndicadorSummary = useMemo(() => {
+    if (!reportData) return [];
+    const map = new Map<string, { name: string; total: number }>();
+    reportData.detailedInstallments.forEach(item => {
+      if (!item.commission.isIndicadorSale || !item.commission.indicadorNome) return;
+      const existing = map.get(item.commission.indicadorNome) || { name: item.commission.indicadorNome, total: 0 };
+      existing.total += item.values.indicador;
+      map.set(item.commission.indicadorNome, existing);
+    });
+    return Array.from(map.values()).sort((a, b) => b.total - a.total);
+  }, [reportData]);
+
   const parseCurrency = (value: string) => parseFloat(value.replace(/\./g, '').replace(',', '.')) || 0;
 
   const simulation = useMemo(() => {
@@ -610,7 +623,7 @@ export const Commissions = () => {
     const manVal = credit * (ratesArePercent ? (manRate / 100) : manRate) * taxMultiplier;
     const angelVal = credit * (ratesArePercent ? (angelRate / 100) : angelRate) * taxMultiplier;
 
-    return { cons: consVal, man: manVal, angel: angelVal };
+    return { cons: consVal, man: manVal, angel: angelVal, indicador: getIndicadorInstallmentValue(commission, installment) };
   };
 
   const handleSaveCommission = async (e: React.FormEvent) => {
@@ -882,6 +895,7 @@ export const Commissions = () => {
     setFilterNoPaymentCompetence('');
     setOnlyMissingInfo(false);
     setOnlyBlackFriday(false);
+    setOnlyIndicadorSales(false);
     setSearchTerm('');
   };
 
@@ -920,6 +934,7 @@ export const Commissions = () => {
       if (isAngelMode && !c.angelName) return false;
       if (onlyMissingInfo && getMissingCommissionInfo(c).length === 0) return false;
       if (onlyBlackFriday && !isBlackFridayPlan(c.planCondition)) return false;
+      if (onlyIndicadorSales && !c.isIndicadorSale) return false;
 
       const commissionDate = new Date(c.date + 'T00:00:00');
       const overallStatus = getOverallStatus(c.installmentDetails);
@@ -960,7 +975,7 @@ export const Commissions = () => {
 
       return matchesSearch && matchesStart && matchesEnd && matchesConsultant && matchesAngel && matchesPV && matchesStatus && matchesNoPaymentCompetence;
     }).sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
-  }, [commissions, searchTerm, filterStartDate, filterEndDate, filterConsultant, filterAngel, filterPV, filterStatus, filterNoPaymentCompetence, isAngelMode, onlyMissingInfo, onlyBlackFriday]);
+  }, [commissions, searchTerm, filterStartDate, filterEndDate, filterConsultant, filterAngel, filterPV, filterStatus, filterNoPaymentCompetence, isAngelMode, onlyMissingInfo, onlyBlackFriday, onlyIndicadorSales]);
 
   const allHistorySelected = filteredHistory.length > 0 && filteredHistory.every(c => selectedCommissionIds.includes(getCommissionKey(c)));
 
@@ -1182,7 +1197,7 @@ export const Commissions = () => {
     });
 
     const detailedInstallments: DetailedInstallment[] = [];
-    const totalCommissions = { consultant: 0, manager: 0, angel: 0, total: 0 };
+    const totalCommissions = { consultant: 0, manager: 0, angel: 0, indicador: 0, total: 0 };
 
     filteredCommissions.forEach(commission => {
       Object.entries(commission.installmentDetails).forEach(([num, info]) => {
@@ -1198,6 +1213,7 @@ export const Commissions = () => {
           totalCommissions.consultant += values.cons;
           totalCommissions.manager += values.man;
           totalCommissions.angel += values.angel;
+          if (commission.isIndicadorSale) totalCommissions.indicador += values.indicador;
         }
       });
     });
@@ -1213,7 +1229,7 @@ export const Commissions = () => {
       return new Date(b.saleDate).getTime() - new Date(a.saleDate).getTime();
     });
 
-    totalCommissions.total = totalCommissions.consultant + totalCommissions.manager + totalCommissions.angel;
+    totalCommissions.total = totalCommissions.consultant + totalCommissions.manager + totalCommissions.angel + totalCommissions.indicador;
 
     setReportData({
       month: reportMonth,
@@ -1237,18 +1253,20 @@ export const Commissions = () => {
       'Consultor': getReportConsultantName(item.commission),
       'Gestor': item.commission.managerName,
       'Anjo': item.commission.angelName || 'N/A',
+      'Indicador': item.commission.indicadorNome || 'N/A',
       'Parcela': parseInt(item.installmentNumber),
       'Condição': item.commission.planCondition?.trim() || 'Padrão',
       'Mês Competência': item.commission.installmentDetails[item.installmentNumber].competenceMonth ? formatMonthYear(item.commission.installmentDetails[item.installmentNumber].competenceMonth!) : 'N/A',
       'Valor (Consultor)': item.values.cons,
       'Valor (Gestor)': item.values.man,
       'Valor (Anjo)': item.values.angel,
+      'Valor (Indicador)': item.values.indicador,
     }));
 
     const XLSX = await import('xlsx');
     const worksheet = XLSX.utils.json_to_sheet(dataToExport);
     const currencyFormat = 'R$ #,##0.00';
-    const currencyCols = ['B', 'L', 'M', 'N'];
+    const currencyCols = ['B', 'M', 'N', 'O', 'P'];
 
     worksheet['!cols'] = [
       { wch: 15 },
@@ -1259,8 +1277,10 @@ export const Commissions = () => {
       { wch: 25 },
       { wch: 25 },
       { wch: 25 },
+      { wch: 25 },
       { wch: 10 },
       { wch: 15 },
+      { wch: 20 },
       { wch: 20 },
       { wch: 20 },
       { wch: 20 },
@@ -1484,7 +1504,7 @@ export const Commissions = () => {
     const gestorRates = parseGestorFaixas();
     setIsSavingIndLink(true);
     try {
-      const applied = applyIndicadorConditionToCommission(indLinkCommission, {
+      const applied = applyIndicadorSaleConditionToCommission(indLinkCommission, {
         indicadorNome: member.name,
         indicadorAuthId: member.authUserId || member.id,
         indicacaoId: indLinkIndicacaoId || undefined,
@@ -1575,9 +1595,10 @@ export const Commissions = () => {
             consultant: totals.consultant + item.values.cons,
             manager: totals.manager + item.values.man,
             angel: totals.angel + item.values.angel,
-            total: totals.total + item.values.cons + item.values.man + item.values.angel,
+            indicador: totals.indicador + item.values.indicador,
+            total: totals.total + item.values.cons + item.values.man + item.values.angel + item.values.indicador,
           }),
-          { consultant: 0, manager: 0, angel: 0, total: 0 },
+          { consultant: 0, manager: 0, angel: 0, indicador: 0, total: 0 },
         );
         return { ...prev, detailedInstallments, totalCommissions };
       });
@@ -2103,6 +2124,10 @@ export const Commissions = () => {
                   {isAngelMode ? <Crown className="w-3.5 h-3.5 mr-1.5 fill-yellow-500 text-yellow-600" /> : <Crown className="w-3.5 h-3.5 mr-1.5" />}
                   {isAngelMode ? 'Modo Anjo Ativo' : 'Modo Pagamento Anjo'}
                 </button>
+                <button onClick={() => setOnlyIndicadorSales(value => !value)} className={`text-xs flex items-center px-3 py-1.5 rounded-full border transition-all font-medium ${onlyIndicadorSales ? 'bg-emerald-100 border-emerald-300 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300 dark:border-emerald-700' : 'bg-gray-50 border-gray-200 text-gray-600 dark:bg-slate-700 dark:border-slate-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-slate-600'}`}>
+                  <Target className="w-3.5 h-3.5 mr-1.5" />
+                  {onlyIndicadorSales ? 'Somente vendas de Indicador' : 'Filtrar vendas de Indicador'}
+                </button>
                 <button
                   onClick={() => setOnlyBlackFriday(value => !value)}
                   className={`text-xs flex items-center px-3 py-1.5 rounded-full border transition-all font-medium ${onlyBlackFriday ? 'bg-gradient-to-r from-purple-600 to-indigo-600 border-purple-600 text-white shadow-sm' : 'bg-gray-50 border-gray-200 text-gray-600 dark:bg-slate-700 dark:border-slate-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-slate-600'}`}
@@ -2144,7 +2169,7 @@ export const Commissions = () => {
                     <XCircle className="w-3 h-3 mr-1" />Limpar seleção
                   </button>
                 )}
-                {(filterStartDate || filterEndDate || filterConsultant.length > 0 || filterAngel.length > 0 || filterPV.length > 0 || filterStatus.length > 0 || filterNoPaymentCompetence || onlyMissingInfo || onlyBlackFriday || searchTerm) && (<button onClick={clearFilters} className="text-xs flex items-center text-red-500 hover:text-red-700 transition"><XCircle className="w-3 h-3 mr-1" />Limpar Filtros</button>)}
+                {(filterStartDate || filterEndDate || filterConsultant.length > 0 || filterAngel.length > 0 || filterPV.length > 0 || filterStatus.length > 0 || filterNoPaymentCompetence || onlyMissingInfo || onlyBlackFriday || onlyIndicadorSales || searchTerm) && (<button onClick={clearFilters} className="text-xs flex items-center text-red-500 hover:text-red-700 transition"><XCircle className="w-3 h-3 mr-1" />Limpar Filtros</button>)}
               </div>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
@@ -2390,10 +2415,18 @@ export const Commissions = () => {
                               )}
                             </div></td>
                             <td className="px-4 py-3 align-top text-xs space-y-1">
-                              <div className="flex items-center" title={`Consultor: ${c.consultant}`}>
-                                <div className="w-2 h-2 bg-blue-500 rounded-full mr-2 shrink-0"></div>
-                                <span className="truncate">{c.consultant || 'Não informado'}</span>
-                              </div>
+                              {c.isIndicadorSale && c.indicadorNome ? (
+                                <div className="flex items-center" title={`Indicador: ${c.indicadorNome}`}>
+                                  <div className="w-2 h-2 bg-emerald-500 rounded-full mr-2 shrink-0"></div>
+                                  <span className="truncate font-bold text-emerald-700 dark:text-emerald-300">{c.indicadorNome}</span>
+                                  <span className="ml-2 rounded-full bg-emerald-100 px-1.5 py-0.5 text-[9px] font-black uppercase text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300">Indicador</span>
+                                </div>
+                              ) : (
+                                <div className="flex items-center" title={`Consultor: ${c.consultant}`}>
+                                  <div className="w-2 h-2 bg-blue-500 rounded-full mr-2 shrink-0"></div>
+                                  <span className="truncate">{c.consultant || 'Não informado'}</span>
+                                </div>
+                              )}
                               {c.managerName && c.managerName !== 'N/A' && (
                                 <div className="pt-1">
                                   <div className="font-semibold text-gray-600 dark:text-gray-400">Equipe SART</div>
@@ -2611,10 +2644,11 @@ export const Commissions = () => {
               <h3 className="text-lg font-bold mb-4 text-gray-900 dark:text-white">
                 Comissões de {formatMonthYear(reportData.month)}
               </h3>
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4 mb-6">
                 <div className="bg-green-50 dark:bg-green-900/20 p-4 rounded-lg"><div className="text-sm text-green-600 dark:text-green-300">Prévias/Autorizados</div><div className="text-2xl font-bold text-green-900 dark:text-green-100">{formatCurrency(reportData.totalCommissions.consultant)}</div></div>
                 <div className="bg-gray-100 dark:bg-slate-700 p-4 rounded-lg"><div className="text-sm text-gray-600 dark:text-gray-300">Gestores</div><div className="text-2xl font-bold text-gray-900 dark:text-gray-100">{formatCurrency(reportData.totalCommissions.manager)}</div></div>
                 <div className="bg-yellow-50 dark:bg-yellow-900/20 p-4 rounded-lg"><div className="text-sm text-yellow-600 dark:text-yellow-300">Anjos</div><div className="text-2xl font-bold text-yellow-900 dark:text-yellow-100">{formatCurrency(reportData.totalCommissions.angel)}</div></div>
+                <div className="bg-emerald-50 dark:bg-emerald-900/20 p-4 rounded-lg"><div className="text-sm text-emerald-600 dark:text-emerald-300">Indicadores</div><div className="text-2xl font-bold text-emerald-900 dark:text-emerald-100">{formatCurrency(reportData.totalCommissions.indicador)}</div></div>
                 <div className="bg-purple-50 dark:bg-purple-900/20 p-4 rounded-lg"><div className="text-sm text-purple-600 dark:text-purple-300">Total do Mês</div><div className="text-2xl font-bold text-purple-900 dark:text-purple-100">{formatCurrency(reportData.totalCommissions.total)}</div></div>
               </div>
 
@@ -2673,6 +2707,58 @@ export const Commissions = () => {
                 </div>
               )}
 
+              {reportIndicadorSummary.length > 0 && (
+                <div className="mb-6">
+                  <h4 className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-3">Comprovantes de Pagamento — Indicadores</h4>
+                  <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                    {reportIndicadorSummary.map(cs => {
+                      const receipt = getReceiptFor(cs.name, reportData.month);
+                      const uploadKey = `ind-${cs.name}-${reportData.month}`;
+                      const isUploading = uploadingReceipt === uploadKey;
+                      return (
+                        <div key={cs.name} className="flex items-center justify-between rounded-lg border border-emerald-200 dark:border-emerald-800/50 bg-emerald-50 dark:bg-emerald-900/10 px-4 py-3">
+                          <div className="min-w-0">
+                            <p className="font-medium text-gray-900 dark:text-white truncate">{cs.name}</p>
+                            <p className="text-xs text-gray-500">{formatCurrency(cs.total)}</p>
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            {receipt && (
+                              <a href={receipt.file_url} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-xs font-medium text-green-600 hover:text-green-800">
+                                <Eye className="h-3.5 w-3.5" /> Ver
+                              </a>
+                            )}
+                            {receipt && (
+                              <button onClick={() => handleDeleteReceipt(receipt)} className="flex items-center gap-1 text-xs font-medium text-red-500 hover:text-red-700">
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                            <input
+                              type="file"
+                              accept="image/*,.pdf"
+                              className="hidden"
+                              ref={el => { fileInputRefs.current[uploadKey] = el; }}
+                              onChange={e => {
+                                const file = e.target.files?.[0];
+                                if (file) handleUploadReceipt(cs.name, reportData.month, file);
+                                e.target.value = '';
+                              }}
+                            />
+                            <button
+                              onClick={() => fileInputRefs.current[uploadKey]?.click()}
+                              disabled={isUploading}
+                              className="flex items-center gap-1 text-xs font-medium text-emerald-700 hover:text-emerald-900 dark:text-emerald-300"
+                            >
+                              {isUploading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
+                              {receipt ? 'Trocar' : 'Anexar comprovante'}
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
               <hr className="my-6 border-gray-200 dark:border-slate-700" />
 
               <div className="overflow-x-auto">
@@ -2687,12 +2773,14 @@ export const Commissions = () => {
                       <th className="py-2 px-4">Consultor</th>
                       <th className="py-2 px-4">Gestor</th>
                       <th className="py-2 px-4">Anjo</th>
+                      <th className="py-2 px-4">Indicador</th>
                       <th className="py-2 px-4">Parcela</th>
                       <th className="py-2 px-4">Condição</th>
                       <th className="py-2 px-4">Mês Competência</th>
                       <th className="py-2 px-4 text-right">Valor (Consultor)</th>
                       <th className="py-2 px-4 text-right">Valor (Gestor)</th>
                       <th className="py-2 px-4 text-right">Valor (Anjo)</th>
+                      <th className="py-2 px-4 text-right">Valor (Indicador)</th>
                       <th className="py-2 px-4 text-right">Ações</th>
                     </tr>
                   </thead>
@@ -2707,6 +2795,7 @@ export const Commissions = () => {
                         <td className="py-2 px-4 font-medium text-gray-800 dark:text-gray-200">{getReportConsultantName(item.commission)}</td>
                         <td className="py-2 px-4">{item.commission.managerName}</td>
                         <td className="py-2 px-4">{item.commission.angelName || 'N/A'}</td>
+                        <td className="py-2 px-4">{item.commission.indicadorNome || 'N/A'}</td>
                         <td className="py-2 px-4">{item.installmentNumber}</td>
                         <td className="py-2 px-4">
                           {isBlackFridayPlan(item.commission.planCondition) ? (
@@ -2724,6 +2813,7 @@ export const Commissions = () => {
                         <td className="py-2 px-4 text-right font-mono">{formatCurrency(item.values.cons)}</td>
                         <td className="py-2 px-4 text-right font-mono">{formatCurrency(item.values.man)}</td>
                         <td className="py-2 px-4 text-right font-mono">{formatCurrency(item.values.angel)}</td>
+                        <td className="py-2 px-4 text-right font-mono font-semibold text-emerald-700 dark:text-emerald-300">{formatCurrency(item.values.indicador)}</td>
                         <td className="py-2 px-4 text-right">
                           <button
                             onClick={() => handleEditReportCondition(item.commission)}
@@ -2824,10 +2914,15 @@ export const Commissions = () => {
             <div className="flex items-start justify-between gap-3 border-b border-gray-100 dark:border-slate-700 px-5 py-4">
               <div>
                 <h3 className="text-base font-black text-gray-900 dark:text-white flex items-center gap-2">
-                  <Target className="h-5 w-5 text-green-600" /> Vincular indicador à venda
+                  <Target className="h-5 w-5 text-green-600" /> Venda de Indicador
                 </h3>
                 <p className="text-xs text-gray-500 dark:text-gray-400">
                   {indLinkCommission.clientName} • {formatCurrency(Number(indLinkCommission.value) || 0)} • consultor: {indLinkCommission.consultant || '—'}
+                </p>
+                <p className="mt-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+                  {indLinkCommission.isIndicadorSale
+                    ? 'Esta venda já é do tipo Indicador (sem consultor e sem anjo). Ajuste o split abaixo se precisar.'
+                    : 'Ao confirmar, esta venda vira do tipo Indicador: sem consultor e sem anjo — só gestor e indicador, com a comissão padrão abaixo.'}
                 </p>
               </div>
               <button onClick={() => setIndLinkCommission(null)} className="rounded-md p-1.5 text-gray-400 hover:bg-gray-100 dark:hover:bg-slate-700">
@@ -2904,6 +2999,38 @@ export const Commissions = () => {
               </p>
             </div>
 
+            {indLinkCommission.isIndicadorSale && (
+              <div className="px-5 pt-3">
+                <button
+                  onClick={async () => {
+                    if (!window.confirm('Desfazer o tipo Indicador desta venda? Ela volta a ter consultor (e anjo, se havia) como antes.')) return;
+                    setIsSavingIndLink(true);
+                    try {
+                      await updateCommission(indLinkCommission.db_id || indLinkCommission.id, undoIndicadorSaleCondition(indLinkCommission));
+                      if (indLinkCommission.indicacaoId) {
+                        const { updateIndicacao } = await import('@/lib/indicacoes');
+                        await updateIndicacao(indLinkCommission.indicacaoId, {
+                          commissionId: undefined,
+                          indicadorRates: undefined,
+                          indicadorGestorRates: undefined,
+                        });
+                      }
+                      toast.success('Tipo Indicador desfeito nesta venda.');
+                      setIndLinkCommission(null);
+                    } catch (error: any) {
+                      toast.error(`Erro ao desfazer: ${error?.message || 'tente novamente'}`);
+                    } finally {
+                      setIsSavingIndLink(false);
+                    }
+                  }}
+                  disabled={isSavingIndLink}
+                  className="w-full rounded-xl border border-red-200 bg-red-50 px-4 py-2 text-xs font-bold text-red-600 transition hover:bg-red-100 dark:border-red-900/50 dark:bg-red-900/20 dark:text-red-300"
+                >
+                  Desfazer tipo Indicador (voltar consultor/anjo como antes)
+                </button>
+              </div>
+            )}
+
             <div className="flex gap-2 border-t border-gray-100 dark:border-slate-700 px-5 py-4">
               <button onClick={() => setIndLinkCommission(null)} className="flex-1 rounded-xl border border-gray-300 px-4 py-2.5 text-sm font-bold text-gray-700 transition hover:bg-gray-50 dark:border-slate-600 dark:text-gray-200 dark:hover:bg-slate-700">
                 Cancelar
@@ -2914,7 +3041,7 @@ export const Commissions = () => {
                 className="inline-flex flex-[2] items-center justify-center gap-2 rounded-xl bg-green-600 px-4 py-2.5 text-sm font-black text-white transition hover:bg-green-700 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {isSavingIndLink ? <Loader2 className="h-4 w-4 animate-spin" /> : <Target className="h-4 w-4" />}
-                Vincular indicador à venda
+                {indLinkCommission.isIndicadorSale ? 'Salvar condição do indicador' : 'Transformar em venda de indicador'}
               </button>
             </div>
           </div>
