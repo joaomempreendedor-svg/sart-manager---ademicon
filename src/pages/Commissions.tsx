@@ -2529,8 +2529,8 @@ export const Commissions = () => {
                                 </button>
                                 <button
                                   onClick={() => void handleOpenIndLinkModal(c)}
-                                  className={`p-2 rounded-md hover:bg-green-100 dark:hover:bg-green-900/20 ${c.indicacaoId || c.angelName ? 'text-green-600 hover:text-green-700' : 'text-gray-400 hover:text-green-600'}`}
-                                  title={c.indicacaoId || c.angelName ? `Indicador vinculado: ${c.angelName || ''}` : 'Vincular indicador a esta venda'}
+                                  className={`p-2 rounded-md hover:bg-green-100 dark:hover:bg-green-900/20 ${c.isIndicadorSale || c.indicacaoId ? 'text-green-600 hover:text-green-700' : 'text-gray-400 hover:text-green-600'}`}
+                                  title={c.isIndicadorSale ? `Venda de indicador: ${c.indicadorNome || ''}` : 'Transformar em venda de indicador'}
                                 >
                                   <Target className="w-4 h-4" />
                                 </button>
@@ -2601,9 +2601,18 @@ export const Commissions = () => {
                                         </select>
                                         {statusValue === 'Pago' && (
                                           <div className="mt-2 text-xs space-y-1 text-left text-gray-600 dark:text-gray-300">
-                                            <div className="flex justify-between"><span>Consultor:</span> <span className="font-medium text-gray-800 dark:text-gray-100">{formatCurrency(values.cons)}</span></div>
-                                            <div className="flex justify-between"><span>Gestor:</span> <span className="font-medium text-gray-800 dark:text-gray-100">{formatCurrency(values.man)}</span></div>
-                                            {c.angelName && <div className="flex justify-between"><span>Anjo:</span> <span className="font-medium text-gray-800 dark:text-gray-100">{formatCurrency(values.angel)}</span></div>}
+                                            {c.isIndicadorSale ? (
+                                              <>
+                                                <div className="flex justify-between"><span>Gestor:</span> <span className="font-medium text-gray-800 dark:text-gray-100">{formatCurrency(values.man)}</span></div>
+                                                <div className="flex justify-between"><span>Indicador:</span> <span className="font-semibold text-emerald-700 dark:text-emerald-300">{formatCurrency(values.indicador)}</span></div>
+                                              </>
+                                            ) : (
+                                              <>
+                                                <div className="flex justify-between"><span>Consultor:</span> <span className="font-medium text-gray-800 dark:text-gray-100">{formatCurrency(values.cons)}</span></div>
+                                                <div className="flex justify-between"><span>Gestor:</span> <span className="font-medium text-gray-800 dark:text-gray-100">{formatCurrency(values.man)}</span></div>
+                                                {c.angelName && <div className="flex justify-between"><span>Anjo:</span> <span className="font-medium text-gray-800 dark:text-gray-100">{formatCurrency(values.angel)}</span></div>}
+                                              </>
+                                            )}
                                           </div>
                                         )}
                                       </div>
