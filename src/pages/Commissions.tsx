@@ -257,6 +257,7 @@ export const Commissions = () => {
   const [reportConsultant, setReportConsultant] = useState<string[]>([]);
   const [reportManager, setReportManager] = useState<string[]>([]);
   const [reportAngel, setReportAngel] = useState<string[]>([]);
+  const [reportIndicador, setReportIndicador] = useState<string[]>([]);
   const [reportPV, setReportPV] = useState<string[]>([]);
   const [reportData, setReportData] = useState<{
     month: string;
@@ -531,6 +532,33 @@ export const Commissions = () => {
     });
     return Array.from(map.values()).sort((a, b) => b.total - a.total);
   }, [reportData]);
+
+  const programaIndicadoresSummary = useMemo(() => {
+    const map = new Map<string, { nome: string; vendas: number; volume: number; total: number; recebidas: number; aReceber: number }>();
+    commissions.forEach((commission) => {
+      if (!commission.isIndicadorSale || !commission.indicadorNome) return;
+      const totals = getIndicadorCommissionTotals(commission, {
+        rates: commission.indicadorRates,
+        coefficient: commission.indicadorCoefficient,
+      }, { until13: true });
+      const existing = map.get(commission.indicadorNome) || { nome: commission.indicadorNome, vendas: 0, volume: 0, total: 0, recebidas: 0, aReceber: 0 };
+      existing.vendas += 1;
+      existing.volume += Number(commission.value) || 0;
+      existing.total += totals.total;
+      existing.recebidas += totals.recebidas;
+      existing.aReceber += totals.aReceber;
+      map.set(commission.indicadorNome, existing);
+    });
+    const rows = Array.from(map.values()).sort((a, b) => b.total - a.total);
+    return {
+      rows,
+      vendas: rows.reduce((sum, row) => sum + row.vendas, 0),
+      volume: rows.reduce((sum, row) => sum + row.volume, 0),
+      total: rows.reduce((sum, row) => sum + row.total, 0),
+      recebidas: rows.reduce((sum, row) => sum + row.recebidas, 0),
+      aReceber: rows.reduce((sum, row) => sum + row.aReceber, 0),
+    };
+  }, [commissions]);
 
   const parseCurrency = (value: string) => parseFloat(value.replace(/\./g, '').replace(',', '.')) || 0;
 
@@ -1191,6 +1219,7 @@ export const Commissions = () => {
       if (reportConsultant.length > 0 && !reportConsultant.includes(getReportConsultantName(c))) return false;
       if (reportManager.length > 0 && !reportManager.includes(c.managerName)) return false;
       if (reportAngel.length > 0 && (!c.angelName || !reportAngel.includes(c.angelName))) return false;
+      if (reportIndicador.length > 0 && (!c.indicadorNome || !reportIndicador.includes(c.indicadorNome))) return false;
       if (reportPV.length > 0 && !reportPV.includes(getCommissionPointOfSale(c))) return false;
       return true;
     });
@@ -2623,6 +2652,15 @@ export const Commissions = () => {
                 />
               </div>
               <div className="flex-1">
+                <label className="block text-sm font-medium mb-2 text-gray-700 dark:text-gray-300">Filtrar por Indicador:</label>
+                <MultiSelectFilter
+                  options={Array.from(new Set(commissions.map(c => c.indicadorNome).filter(Boolean) as string[])).sort().map(name => ({ value: name, label: name }))}
+                  selected={reportIndicador}
+                  onSelectionChange={setReportIndicador}
+                  placeholder="Todos os Indicadores"
+                />
+              </div>
+              <div className="flex-1">
                 <label className="block text-sm font-medium mb-2 text-gray-700 dark:text-gray-300">Filtrar por PV:</label>
                 <MultiSelectFilter
                   options={pvOptions}
@@ -2635,6 +2673,52 @@ export const Commissions = () => {
                 Gerar Relatório
               </button>
             </div>
+          </div>
+
+          <div className="bg-white dark:bg-slate-800 p-6 rounded-xl border border-emerald-200 dark:border-emerald-800/50 shadow-sm mb-6">
+            <h3 className="text-lg font-bold mb-1 text-gray-900 dark:text-white flex items-center gap-2">
+              <Target className="h-5 w-5 text-emerald-600" /> Programa de Indicadores
+            </h3>
+            <p className="text-sm text-gray-500 dark:text-gray-400 mb-4">
+              Vendas do tipo Indicador (sem consultor e sem anjo): comissão do indicador até a 13ª parcela, gestor até a 15ª.
+            </p>
+            <div className="grid grid-cols-2 gap-4 lg:grid-cols-5 mb-5">
+              <div className="bg-emerald-50 dark:bg-emerald-900/20 p-4 rounded-lg"><div className="text-sm text-emerald-600 dark:text-emerald-300">Vendas de indicador</div><div className="text-2xl font-bold text-emerald-900 dark:text-emerald-100">{programaIndicadoresSummary.vendas}</div></div>
+              <div className="bg-gray-100 dark:bg-slate-700 p-4 rounded-lg"><div className="text-sm text-gray-600 dark:text-gray-300">Crédito vendido</div><div className="text-2xl font-bold text-gray-900 dark:text-gray-100">{formatCurrency(programaIndicadoresSummary.volume)}</div></div>
+              <div className="bg-emerald-50 dark:bg-emerald-900/20 p-4 rounded-lg"><div className="text-sm text-emerald-600 dark:text-emerald-300">Comissão dos indicadores</div><div className="text-2xl font-bold text-emerald-900 dark:text-emerald-100">{formatCurrency(programaIndicadoresSummary.total)}</div></div>
+              <div className="bg-green-50 dark:bg-green-900/20 p-4 rounded-lg"><div className="text-sm text-green-600 dark:text-green-300">Já recebido</div><div className="text-2xl font-bold text-green-900 dark:text-green-100">{formatCurrency(programaIndicadoresSummary.recebidas)}</div></div>
+              <div className="bg-yellow-50 dark:bg-yellow-900/20 p-4 rounded-lg"><div className="text-sm text-yellow-600 dark:text-yellow-300">A receber</div><div className="text-2xl font-bold text-yellow-900 dark:text-yellow-100">{formatCurrency(programaIndicadoresSummary.aReceber)}</div></div>
+            </div>
+            {programaIndicadoresSummary.rows.length > 0 ? (
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-b dark:border-slate-700 text-left text-gray-500 dark:text-gray-400">
+                      <th className="py-2 px-3">Indicador</th>
+                      <th className="py-2 px-3 text-right">Vendas</th>
+                      <th className="py-2 px-3 text-right">Crédito vendido</th>
+                      <th className="py-2 px-3 text-right">Comissão dele (total)</th>
+                      <th className="py-2 px-3 text-right">Recebido</th>
+                      <th className="py-2 px-3 text-right">A receber</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-100 dark:divide-slate-700">
+                    {programaIndicadoresSummary.rows.map((row) => (
+                      <tr key={row.nome} className="hover:bg-gray-50 dark:hover:bg-slate-700/50">
+                        <td className="py-2 px-3 font-medium text-gray-800 dark:text-gray-200">{row.nome}</td>
+                        <td className="py-2 px-3 text-right">{row.vendas}</td>
+                        <td className="py-2 px-3 text-right font-mono">{formatCurrency(row.volume)}</td>
+                        <td className="py-2 px-3 text-right font-mono font-semibold text-emerald-700 dark:text-emerald-300">{formatCurrency(row.total)}</td>
+                        <td className="py-2 px-3 text-right font-mono text-green-700 dark:text-green-300">{formatCurrency(row.recebidas)}</td>
+                        <td className="py-2 px-3 text-right font-mono text-yellow-700 dark:text-yellow-300">{formatCurrency(row.aReceber)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <p className="text-sm text-gray-400">Nenhuma venda do tipo Indicador ainda. Vincule uma venda pelo botão 🎯 no Histórico ou pelo CRM de Indicações.</p>
+            )}
           </div>
 
           {reportData && (
