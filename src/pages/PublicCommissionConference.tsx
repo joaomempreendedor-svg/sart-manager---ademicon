@@ -180,11 +180,11 @@ const PublicCommissionConference = () => {
       }
 
       if (commission.indicadorNome && commission.indicadorNome === matchedName) {
-        let indicadorGrossTotal = 0;
+        let indicadorLiquidTotal = 0;
         for (let i = 1; i <= (commission.installments || 15); i += 1) {
-          indicadorGrossTotal += getIndicadorInstallmentValue(commission, i, false);
+          indicadorLiquidTotal += getIndicadorInstallmentValue(commission, i, true);
         }
-        results.push({ ...full, myRole: 'indicador', myValue: indicadorGrossTotal });
+        results.push({ ...full, myRole: 'indicador', myValue: indicadorLiquidTotal });
       }
     });
 
