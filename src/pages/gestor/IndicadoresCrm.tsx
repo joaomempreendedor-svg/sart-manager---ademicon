@@ -15,6 +15,13 @@ import {
 } from '@/lib/indicacoes';
 import { Indicacao, TeamMember } from '@/types';
 
+const normalizeKey = (value: string) =>
+  String(value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+
 const formatDateBR = (value?: string) => {
   if (!value) return '—';
   const date = new Date(value);
@@ -49,18 +56,6 @@ export const IndicadoresCrm: React.FC<IndicadoresCrmProps> = ({ indicacoes, onRe
       .sort((a, b) => a.order_index - b.order_index);
   }, [activePipeline, crmStages]);
 
-  const consultores = useMemo(
-    () =>
-      teamMembers.filter(
-        (member: TeamMember) =>
-          member.isActive &&
-          member.authUserId &&
-          !member.roles.includes('INDICADOR') &&
-          !member.roles.includes('SECRETARIA'),
-      ),
-    [teamMembers],
-  );
-
   const memberByAuthId = useMemo(() => {
     const map = new Map<string, TeamMember>();
     teamMembers.forEach((member) => {
@@ -71,21 +66,37 @@ export const IndicadoresCrm: React.FC<IndicadoresCrmProps> = ({ indicacoes, onRe
   }, [teamMembers]);
 
   const syncMissingLeads = async () => {
-    const missing = indicacoes.filter((indicacao) => !indicacao.crmLeadId);
-    if (missing.length === 0) return;
+    if (!activePipeline || pipelineStages.length === 0) return;
+    const firstStage = pipelineStages[0];
     setIsSyncing(true);
-    let created = 0;
+    let changed = 0;
     try {
-      for (const indicacao of missing) {
-        try {
-          const leadId = await ensureIndicacaoLead(indicacao, crmPipelines, crmStages, addCrmLead as any);
-          if (leadId) created += 1;
-        } catch (error) {
-          console.warn('[indicadores-crm] Falha ao sincronizar indicação no CRM:', indicacao.id, error);
+      for (const indicacao of indicacoes) {
+        const lead = getLeadForIndicacao(indicacao, crmLeads);
+        if (!lead) {
+          try {
+            const leadId = await ensureIndicacaoLead(indicacao, crmPipelines, crmStages, addCrmLead as any);
+            if (leadId) changed += 1;
+          } catch (error) {
+            console.warn('[indicadores-crm] Falha ao sincronizar indicação no CRM:', indicacao.id, error);
+          }
+          continue;
+        }
+        const stage = getStageForLead(lead, crmStages);
+        if (!stage || stage.pipeline_id !== activePipeline.id) {
+          const match = stage
+            ? pipelineStages.find((item) => normalizeKey(item.name) === normalizeKey(stage.name))
+            : undefined;
+          try {
+            await updateCrmLead(lead.id, { stage_id: (match || firstStage).id });
+            changed += 1;
+          } catch (error) {
+            console.warn('[indicadores-crm] Falha ao mover lead para a pipeline de indicações:', lead.id, error);
+          }
         }
       }
-      if (created > 0) {
-        toast.success(`${created} ${created === 1 ? 'indicação sincronizada' : 'indicações sincronizadas'} no CRM!`);
+      if (changed > 0) {
+        toast.success(`${changed} ${changed === 1 ? 'indicação sincronizada' : 'indicações sincronizadas'} no CRM!`);
         await onReloadIndicacoes();
       }
     } finally {
@@ -133,7 +144,6 @@ export const IndicadoresCrm: React.FC<IndicadoresCrmProps> = ({ indicacoes, onRe
     });
 
     const byStage = new Map<string, Indicacao[]>();
-    const others: Indicacao[] = [];
 
     visibleIndicacoes.forEach((indicacao) => {
       const lead = getLeadForIndicacao(indicacao, crmLeads);
@@ -142,15 +152,10 @@ export const IndicadoresCrm: React.FC<IndicadoresCrmProps> = ({ indicacoes, onRe
         const list = byStage.get(stage.id) || [];
         list.push(indicacao);
         byStage.set(stage.id, list);
-      } else {
-        others.push(indicacao);
       }
     });
 
-    return {
-      staged: pipelineStages.map((stage) => ({ stage, items: byStage.get(stage.id) || [] })),
-      others,
-    };
+    return pipelineStages.map((stage) => ({ stage, items: byStage.get(stage.id) || [] }));
   }, [indicacoes, crmLeads, crmStages, pipelineStages, activePipeline, searchTerm, memberByAuthId]);
 
   const renderCard = (indicacao: Indicacao) => {
@@ -172,8 +177,8 @@ export const IndicadoresCrm: React.FC<IndicadoresCrmProps> = ({ indicacoes, onRe
         <p className="mt-0.5 text-xs text-gray-400">
           {indicacao.telefone} • {formatDateBR(indicacao.created_at)}
         </p>
-        <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-          Indicador: <strong className="text-gray-700 dark:text-gray-200">{indicador?.name || indicacao.indicadorNome || '—'}</strong>
+        <p className="mt-1 text-xs font-semibold text-gray-600 dark:text-gray-300">
+          Indicador: <strong className="text-brand-700 dark:text-brand-300">{indicador?.name || indicacao.indicadorNome || '—'}</strong>
         </p>
         {indicacao.conversa && (
           <p className="mt-1 line-clamp-2 text-xs italic text-gray-500 dark:text-gray-400">“{indicacao.conversa}”</p>
@@ -181,19 +186,6 @@ export const IndicadoresCrm: React.FC<IndicadoresCrmProps> = ({ indicacoes, onRe
 
         {lead ? (
           <div className="mt-3 space-y-2">
-            <select
-              value={lead.consultant_id || ''}
-              onChange={(event) => handleAssignConsultor(lead.id, event.target.value)}
-              className="w-full rounded-lg border border-gray-300 bg-white px-2 py-1.5 text-xs font-semibold text-gray-700 dark:border-slate-600 dark:bg-slate-700 dark:text-gray-200"
-              title="Consultor responsável"
-            >
-              <option value="">Aguardando atribuição</option>
-              {consultores.map((consultor) => (
-                <option key={consultor.id} value={consultor.authUserId || ''}>
-                  {consultor.name}
-                </option>
-              ))}
-            </select>
             <select
               value={stage?.id || lead.stage_id}
               onChange={(event) => handleMoveLead(lead.id, event.target.value)}
@@ -305,7 +297,7 @@ export const IndicadoresCrm: React.FC<IndicadoresCrmProps> = ({ indicacoes, onRe
       </div>
 
       <div className="custom-scrollbar flex gap-3 overflow-x-auto pb-4">
-        {columns.staged.map(({ stage, items }) => (
+        {columns.map(({ stage, items }) => (
           <div
             key={stage.id}
             onDragOver={(event) => {
@@ -336,17 +328,6 @@ export const IndicadoresCrm: React.FC<IndicadoresCrmProps> = ({ indicacoes, onRe
           </div>
         ))}
 
-        {columns.others.length > 0 && (
-          <div className="w-72 flex-shrink-0 rounded-2xl border border-dashed border-gray-300 bg-gray-50 p-3 dark:border-slate-600 dark:bg-slate-900/40">
-            <div className="mb-3 flex items-center justify-between gap-2 px-1">
-              <h3 className="text-sm font-black uppercase tracking-wide text-gray-500 dark:text-gray-400">Outras etapas</h3>
-              <span className="rounded bg-white px-2 py-0.5 text-xs font-bold text-gray-600 shadow-sm dark:bg-slate-700 dark:text-gray-300">
-                {columns.others.length}
-              </span>
-            </div>
-            <div className="space-y-3">{columns.others.map((indicacao) => renderCard(indicacao))}</div>
-          </div>
-        )}
       </div>
     </div>
   );

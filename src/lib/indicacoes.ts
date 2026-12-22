@@ -479,7 +479,11 @@ export const ensureIndicacaoLead = async (
   }) => Promise<{ id: string }>,
 ): Promise<string | null> => {
   if (indicacao.crmLeadId) return indicacao.crmLeadId;
-  const pipeline = getIndicacoesPipeline(pipelines) || pipelines.find((item) => item.is_active) || pipelines[0];
+  // Pipeline PRÓPRIA das indicações (configurada na aba Indicadores).
+  // Sem ela, a indicação fica cadastrada e o lead nasce quando ela for criada
+  // (sincronização no CRM de Indicações) — nunca na pipeline de vendas.
+  const pipeline = getIndicacoesPipeline(pipelines);
+  if (!pipeline) return null;
   if (!pipeline) return null;
   const firstStage = [...stages]
     .filter((stage) => stage.pipeline_id === pipeline.id && stage.is_active)
