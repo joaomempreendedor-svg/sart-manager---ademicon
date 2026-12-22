@@ -34,6 +34,7 @@ interface IndicadoresCrmProps {
   indicacoes: Indicacao[];
   onReloadIndicacoes: () => Promise<void>;
   onLinkSale: (indicacao: Indicacao) => void;
+  onUnlinkSale?: (indicacao: Indicacao) => void;
 }
 
 /**
@@ -41,7 +42,7 @@ interface IndicadoresCrmProps {
  * com sincronização automática das que ainda não têm lead no CRM.
  * Arrastar o card ou usar o seletor de etapa move a indicação no pipeline.
  */
-export const IndicadoresCrm: React.FC<IndicadoresCrmProps> = ({ indicacoes, onReloadIndicacoes, onLinkSale }) => {
+export const IndicadoresCrm: React.FC<IndicadoresCrmProps> = ({ indicacoes, onReloadIndicacoes, onLinkSale, onUnlinkSale }) => {
   const { crmPipelines, crmStages, crmLeads, teamMembers, commissions, addCrmLead, updateCrmLead, addCrmPipeline, addCrmStage } = useApp();
   const [isSyncing, setIsSyncing] = useState(false);
   const [dragOverStageId, setDragOverStageId] = useState<string | null>(null);
@@ -237,17 +238,10 @@ export const IndicadoresCrm: React.FC<IndicadoresCrmProps> = ({ indicacoes, onRe
           <span className="rounded-full bg-gray-100 px-2 py-0.5 text-[10px] font-bold text-gray-600 dark:bg-slate-700 dark:text-gray-300">
             {status}
           </span>
-          {indicacao.commissionId ? (
+          {indicacao.commissionId && (
             <span className="rounded-full bg-green-100 px-2 py-0.5 text-[10px] font-bold text-green-700 dark:bg-green-900/40 dark:text-green-300">
               Venda vinculada
             </span>
-          ) : (
-            <button
-              onClick={(event) => { event.stopPropagation(); onLinkSale(indicacao); }}
-              className="inline-flex items-center gap-1 rounded-lg bg-brand-50 px-2 py-1 text-[11px] font-bold text-brand-700 transition hover:bg-brand-100 dark:bg-brand-900/30 dark:text-brand-300"
-            >
-              <Link2 className="h-3 w-3" /> Vincular venda
-            </button>
           )}
         </div>
       </div>
@@ -469,6 +463,14 @@ export const IndicadoresCrm: React.FC<IndicadoresCrmProps> = ({ indicacoes, onRe
                 >
                   <MessageCircle className="h-4 w-4" /> Chamar no WhatsApp
                 </a>
+              )}
+              {selectedCommission && onUnlinkSale && (
+                <button
+                  onClick={() => onUnlinkSale(selectedIndicacao)}
+                  className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-sm font-bold text-red-600 transition hover:bg-red-100 dark:border-red-900/50 dark:bg-red-900/20 dark:text-red-300 sm:flex-none sm:px-6"
+                >
+                  Desvincular venda
+                </button>
               )}
               {!selectedCommission && (
                 <button

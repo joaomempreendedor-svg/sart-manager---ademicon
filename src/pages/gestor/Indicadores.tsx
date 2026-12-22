@@ -950,18 +950,8 @@ export const Indicadores = () => {
                         <span className="text-xs text-gray-400">não vinculada</span>
                       )}
                     </td>
-                    <td className="px-4 py-3">
-                      <div className="flex justify-end gap-1">
-                        {commission ? (
-                          <button onClick={() => handleUnlink(indicacao)} title="Desvincular comissão" className="rounded-lg p-2 text-red-500 transition hover:bg-red-50 dark:hover:bg-slate-700">
-                            <Unlink className="h-4 w-4" />
-                          </button>
-                        ) : (
-                          <button onClick={() => openLinkModal(indicacao)} title="Vincular comissão da venda" className="inline-flex items-center gap-1 rounded-lg bg-brand-50 px-2.5 py-1.5 text-xs font-bold text-brand-700 transition hover:bg-brand-100 dark:bg-brand-900/30 dark:text-brand-300">
-                            <Link2 className="h-3.5 w-3.5" /> Vincular venda
-                          </button>
-                        )}
-                      </div>
+                    <td className="px-4 py-3 text-right">
+                      <span className="text-[11px] font-semibold text-gray-400">pelo CRM de Indicações</span>
                     </td>
                   </tr>
                 );
