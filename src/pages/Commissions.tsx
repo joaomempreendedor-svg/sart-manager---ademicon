@@ -391,6 +391,15 @@ export const Commissions = () => {
     return Array.from(names).sort();
   }, [commissions]);
 
+  const indicadorNames = useMemo(() => {
+    const names = new Set<string>();
+    commissions.forEach(c => { if (c.indicadorNome) names.add(c.indicadorNome); });
+    teamMembers.forEach(m => {
+      if (m.isActive && (m.hierarchyLevel === 'INDICADOR' || m.roles?.includes('INDICADOR'))) names.add(m.name);
+    });
+    return Array.from(names).sort();
+  }, [commissions, teamMembers]);
+
   const [receipts, setReceipts] = useState<{ id: string; consultant_name: string; competence_month: string; file_url: string; file_name: string }[]>([]);
   const [uploadingReceipt, setUploadingReceipt] = useState<string | null>(null);
   const fileInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
@@ -2691,7 +2700,7 @@ export const Commissions = () => {
             </div>
             {programaIndicadoresSummary.rows.length > 0 ? (
               <div className="overflow-x-auto">
-                <table className="w-full text-sm">
+                <table className="w-full min-w-[760px] text-sm">
                   <thead>
                     <tr className="border-b dark:border-slate-700 text-left text-gray-500 dark:text-gray-400">
                       <th className="py-2 px-3">Indicador</th>
@@ -2874,9 +2883,9 @@ export const Commissions = () => {
                         <td className="py-2 px-4 font-medium text-gray-800 dark:text-gray-200">{item.commission.clientName}</td>
                         <td className="py-2 px-4 font-mono">{item.commission.group || 'N/A'}</td>
                         <td className="py-2 px-4 font-mono">{item.commission.quota || 'N/A'}</td>
-                        <td className="py-2 px-4 font-medium text-gray-800 dark:text-gray-200">{getReportConsultantName(item.commission)}</td>
+                        <td className="py-2 px-4 font-medium text-gray-800 dark:text-gray-200">{item.commission.isIndicadorSale && item.commission.indicadorNome ? item.commission.indicadorNome : getReportConsultantName(item.commission)}</td>
                         <td className="py-2 px-4">{item.commission.managerName}</td>
-                        <td className="py-2 px-4">{item.commission.angelName || 'N/A'}</td>
+                        <td className="py-2 px-4">{item.commission.isIndicadorSale ? '—' : item.commission.angelName || 'N/A'}</td>
                         <td className="py-2 px-4">{item.commission.indicadorNome || 'N/A'}</td>
                         <td className="py-2 px-4">{item.installmentNumber}</td>
                         <td className="py-2 px-4">
@@ -2892,9 +2901,9 @@ export const Commissions = () => {
                           )}
                         </td>
                         <td className="py-2 px-4">{item.commission.installmentDetails[item.installmentNumber].competenceMonth ? formatMonthYear(item.commission.installmentDetails[item.installmentNumber].competenceMonth!) : 'N/A'}</td>
-                        <td className="py-2 px-4 text-right font-mono">{formatCurrency(item.values.cons)}</td>
+                        <td className="py-2 px-4 text-right font-mono">{item.commission.isIndicadorSale ? '—' : formatCurrency(item.values.cons)}</td>
                         <td className="py-2 px-4 text-right font-mono">{formatCurrency(item.values.man)}</td>
-                        <td className="py-2 px-4 text-right font-mono">{formatCurrency(item.values.angel)}</td>
+                        <td className="py-2 px-4 text-right font-mono">{item.commission.isIndicadorSale ? '—' : formatCurrency(item.values.angel)}</td>
                         <td className="py-2 px-4 text-right font-mono font-semibold text-emerald-700 dark:text-emerald-300">{formatCurrency(item.values.indicador)}</td>
                         <td className="py-2 px-4 text-right">
                           <button
@@ -2960,7 +2969,25 @@ export const Commissions = () => {
               </div>
             )}
 
-            {consultantNames.length === 0 && angelNames.length === 0 && (
+            {indicadorNames.length > 0 && (
+              <div className="mt-6">
+                <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-3 uppercase tracking-wide">Indicadores</h3>
+                <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                  {indicadorNames.map(name => (
+                    <div key={name} className="flex items-center justify-between rounded-lg border border-emerald-200 dark:border-emerald-800/50 bg-emerald-50 dark:bg-emerald-950/20 px-4 py-3">
+                      <span className="flex items-center gap-2 font-medium text-gray-900 dark:text-white">
+                        <Target className="h-3.5 w-3.5 text-emerald-600" /> {name}
+                      </span>
+                      <button onClick={() => handleCopyLink(name)} className="flex items-center gap-1.5 text-xs font-medium text-emerald-600 hover:text-emerald-800 dark:text-emerald-300">
+                        <Copy className="h-3.5 w-3.5" /> Copiar link
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {consultantNames.length === 0 && angelNames.length === 0 && indicadorNames.length === 0 && (
               <p className="text-center text-sm text-gray-500 py-8">Nenhum consultor ou anjo encontrado. Cadastre consultores na gestão de equipe.</p>
             )}
           </div>
