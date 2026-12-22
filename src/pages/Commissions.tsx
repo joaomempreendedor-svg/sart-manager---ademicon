@@ -3,9 +3,11 @@ import { DEFAULT_BLACK_FRIDAY_CONDITION, useApp } from '@/context/AppContext';
 import { useAuth } from '@/context/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
 import { BlackFridayCondition, Commission, CommissionStatus, CommissionRule, InstallmentStatus, InstallmentInfo, CommissionReport, CutoffPeriod } from '@/types';
-import { Trash2, Search, DollarSign, Calendar, Calculator, Save, Table as TableIcon, Car, Home, ChevronDown, MapPin, Percent, Filter, XCircle, Crown, Plus, Wand2, Loader2, FileText, Download, CheckCircle2 as MarkAllPaidIcon, Edit2, CalendarCheck, TrendingUp, Settings2, AlertTriangle, Link, Copy, Upload, Paperclip, Eye } from 'lucide-react';
+import { Trash2, Search, DollarSign, Calendar, Calculator, Save, Table as TableIcon, Car, Home, ChevronDown, MapPin, Percent, Filter, XCircle, Crown, Plus, Wand2, Loader2, FileText, Download, CheckCircle2 as MarkAllPaidIcon, Edit2, CalendarCheck, TrendingUp, Settings2, AlertTriangle, Link, Copy, Upload, Paperclip, Eye, Target, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { EditCommissionModal } from '@/components/EditCommissionModal';
+import { applyIndicadorConditionToCommission, fetchIndicacoes, getIndicadorCommissionTotals } from '@/lib/indicacoes';
+import { Indicacao } from '@/types';
 import { MarkInstallmentRangeModal } from '@/components/MarkInstallmentRangeModal';
 import ImportCommissionsModal from '@/components/gestor/ImportCommissionsModal';
 import ImportCommissionPaymentsModal from '@/components/gestor/ImportCommissionPaymentsModal';
@@ -159,6 +161,7 @@ export const Commissions = () => {
     addCutoffPeriod,
     updateCutoffPeriod,
     deleteCutoffPeriod,
+    indicadorDefaultCommission,
   } = useApp();
 
   const canManageBlackFriday = user?.role === 'GESTOR' || user?.role === 'ADMIN';
@@ -167,6 +170,17 @@ export const Commissions = () => {
   const [activeTab, setActiveTab] = useState<'calculator' | 'history' | 'reports' | 'links'>('calculator');
   const [searchTerm, setSearchTerm] = useState('');
   const [isAngelMode, setIsAngelMode] = useState(false);
+  const [indLinkCommission, setIndLinkCommission] = useState<Commission | null>(null);
+  const [indLinkIndicadorId, setIndLinkIndicadorId] = useState('');
+  const [indLinkIndicacaoId, setIndLinkIndicacaoId] = useState('');
+  const [allIndicacoesList, setAllIndicacoesList] = useState<Indicacao[]>([]);
+  const [indRate1, setIndRate1] = useState('');
+  const [indRate2, setIndRate2] = useState('');
+  const [indRate3, setIndRate3] = useState('');
+  const [indGestor1, setIndGestor1] = useState('');
+  const [indGestor2, setIndGestor2] = useState('');
+  const [indGestor3, setIndGestor3] = useState('');
+  const [isSavingIndLink, setIsSavingIndLink] = useState(false);
   const [expandedRow, setExpandedRow] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
@@ -1419,6 +1433,82 @@ export const Commissions = () => {
     }
   };
 
+  const indicadoresDoPrograma = teamMembers.filter(
+    (member) => member.isActive && (member.hierarchyLevel === 'INDICADOR' || member.roles.includes('INDICADOR')),
+  );
+
+  const parseFaixa = (value: string) => {
+    const parsed = Number(String(value || '').replace(',', '.'));
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+  };
+
+  const parseIndFaixas = () => {
+    const rates = { p1_10: parseFaixa(indRate1), p11_13: parseFaixa(indRate2), p14_mais: parseFaixa(indRate3) };
+    return rates.p1_10 > 0 || rates.p11_13 > 0 || rates.p14_mais > 0 ? rates : undefined;
+  };
+
+  const parseGestorFaixas = () => {
+    const rates = { p1_10: parseFaixa(indGestor1), p11_13: parseFaixa(indGestor2), p14_mais: parseFaixa(indGestor3) };
+    return rates.p1_10 > 0 || rates.p11_13 > 0 || rates.p14_mais > 0 ? rates : undefined;
+  };
+
+  const handleOpenIndLinkModal = async (commission: Commission) => {
+    setIndLinkCommission(commission);
+    const member = indicadoresDoPrograma.find((item) => (item.authUserId || item.id) === commission.indicadorAuthId)
+      || indicadoresDoPrograma.find((item) => item.name === commission.angelName);
+    setIndLinkIndicadorId(member ? (member.authUserId || member.id) : '');
+    setIndLinkIndicacaoId(commission.indicacaoId || '');
+
+    const indRates = commission.indicadorRates || member?.indicadorRates || indicadorDefaultCommission?.indicadorRates;
+    setIndRate1(indRates?.p1_10 ? String(indRates.p1_10) : commission.indicadorCoefficient ? String(commission.indicadorCoefficient) : '');
+    setIndRate2(indRates?.p11_13 ? String(indRates.p11_13) : commission.indicadorCoefficient ? String(commission.indicadorCoefficient) : '');
+    setIndRate3(indRates?.p14_mais ? String(indRates.p14_mais) : commission.indicadorCoefficient ? String(commission.indicadorCoefficient) : '');
+    const gesRates = commission.indicadorGestorRates || indicadorDefaultCommission?.gestorRates;
+    setIndGestor1(gesRates?.p1_10 ? String(gesRates.p1_10) : '');
+    setIndGestor2(gesRates?.p11_13 ? String(gesRates.p11_13) : '');
+    setIndGestor3(gesRates?.p14_mais ? String(gesRates.p14_mais) : '');
+
+    if (allIndicacoesList.length === 0) {
+      try { setAllIndicacoesList(await fetchIndicacoes()); } catch { /* lista opcional */ }
+    }
+  };
+
+  const handleConfirmIndLink = async () => {
+    if (!indLinkCommission) return;
+    const member = indicadoresDoPrograma.find((item) => (item.authUserId || item.id) === indLinkIndicadorId);
+    if (!member) {
+      toast.error('Selecione o indicador dono da venda.');
+      return;
+    }
+    const indRates = parseIndFaixas();
+    const gestorRates = parseGestorFaixas();
+    setIsSavingIndLink(true);
+    try {
+      const applied = applyIndicadorConditionToCommission(indLinkCommission, {
+        indicadorNome: member.name,
+        indicadorAuthId: member.authUserId || member.id,
+        indicacaoId: indLinkIndicacaoId || undefined,
+        indRates,
+        gestorRates,
+      });
+      await updateCommission(indLinkCommission.db_id || indLinkCommission.id, applied);
+      if (indLinkIndicacaoId) {
+        const { updateIndicacao } = await import('@/lib/indicacoes');
+        await updateIndicacao(indLinkIndicacaoId, {
+          commissionId: String(indLinkCommission.id),
+          indicadorRates: indRates,
+          indicadorGestorRates: gestorRates,
+        });
+      }
+      toast.success(`Indicador ${member.name} vinculado à venda de ${indLinkCommission.clientName}!`);
+      setIndLinkCommission(null);
+    } catch (error: any) {
+      toast.error(`Erro ao vincular indicador: ${error?.message || 'tente novamente'}`);
+    } finally {
+      setIsSavingIndLink(false);
+    }
+  };
+
   const handleOpenEditCommissionModal = (commission: Commission) => {
     setOpenRulesFromReport(false);
     setCommissionToEdit(commission);
@@ -2369,6 +2459,13 @@ export const Commissions = () => {
                                   <CalendarCheck className="w-4 h-4" />
                                 </button>
                                 <button
+                                  onClick={() => void handleOpenIndLinkModal(c)}
+                                  className={`p-2 rounded-md hover:bg-green-100 dark:hover:bg-green-900/20 ${c.indicacaoId || c.angelName ? 'text-green-600 hover:text-green-700' : 'text-gray-400 hover:text-green-600'}`}
+                                  title={c.indicacaoId || c.angelName ? `Indicador vinculado: ${c.angelName || ''}` : 'Vincular indicador a esta venda'}
+                                >
+                                  <Target className="w-4 h-4" />
+                                </button>
+                                <button
                                   onClick={() => handleOpenEditCommissionModal(c)}
                                   className="p-2 rounded-md hover:bg-blue-100 dark:hover:bg-blue-900/20 text-gray-400 hover:text-blue-500"
                                   title="Editar Venda"
@@ -2657,7 +2754,7 @@ export const Commissions = () => {
 
             {angelNames.length > 0 && (
               <div>
-                <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-3 uppercase tracking-wide">Anjos</h3>
+                <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-3 uppercase tracking-wide">Anjos / Indicadores</h3>
                 <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
                   {angelNames.map(name => (
                     <div key={name} className="flex items-center justify-between rounded-lg border border-yellow-200 dark:border-yellow-800 bg-yellow-50 dark:bg-yellow-950/20 px-4 py-3">
@@ -2698,6 +2795,109 @@ export const Commissions = () => {
             <div className="flex gap-2 mt-6">
               <button onClick={confirmPayment} className="flex-1 bg-green-600 text-white py-2 rounded hover:bg-green-700 transition font-medium">Confirmar</button>
               <button onClick={() => { setEditingInstallment(null); setPaymentDate(''); setCalculatedCompetence(''); }} className="flex-1 bg-gray-200 dark:bg-slate-600 text-gray-800 dark:text-gray-200 py-2 rounded hover:bg-gray-300 dark:hover:bg-slate-500 transition font-medium">Cancelar</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {indLinkCommission && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4" onClick={() => setIndLinkCommission(null)}>
+          <div className="bg-white dark:bg-slate-800 rounded-2xl max-w-lg w-full shadow-xl max-h-[92vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-start justify-between gap-3 border-b border-gray-100 dark:border-slate-700 px-5 py-4">
+              <div>
+                <h3 className="text-base font-black text-gray-900 dark:text-white flex items-center gap-2">
+                  <Target className="h-5 w-5 text-green-600" /> Vincular indicador à venda
+                </h3>
+                <p className="text-xs text-gray-500 dark:text-gray-400">
+                  {indLinkCommission.clientName} • {formatCurrency(Number(indLinkCommission.value) || 0)} • consultor: {indLinkCommission.consultant || '—'}
+                </p>
+              </div>
+              <button onClick={() => setIndLinkCommission(null)} className="rounded-md p-1.5 text-gray-400 hover:bg-gray-100 dark:hover:bg-slate-700">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="space-y-4 px-5 py-4">
+              <div>
+                <label className="mb-1 block text-xs font-bold uppercase text-gray-500 dark:text-gray-400" htmlFor="hist-ind-indicador">Indicador *</label>
+                <select
+                  id="hist-ind-indicador"
+                  value={indLinkIndicadorId}
+                  onChange={(e) => { setIndLinkIndicadorId(e.target.value); setIndLinkIndicacaoId(''); }}
+                  className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500 dark:border-slate-600 dark:bg-slate-700 dark:text-white"
+                >
+                  <option value="">Selecionar indicador</option>
+                  {indicadoresDoPrograma.map((member) => (
+                    <option key={member.id} value={member.authUserId || member.id}>{member.name}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-bold uppercase text-gray-500 dark:text-gray-400" htmlFor="hist-ind-indicacao">Indicação (opcional)</label>
+                <select
+                  id="hist-ind-indicacao"
+                  value={indLinkIndicacaoId}
+                  onChange={(e) => setIndLinkIndicacaoId(e.target.value)}
+                  className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500 dark:border-slate-600 dark:bg-slate-700 dark:text-white"
+                >
+                  <option value="">Nenhuma — só definir a condição nesta venda</option>
+                  {allIndicacoesList
+                    .filter((indicacao) => indicacao.indicadorId === indLinkIndicadorId)
+                    .map((indicacao) => (
+                      <option key={indicacao.id} value={indicacao.id}>{indicacao.nomeIndicado} — {new Date(indicacao.created_at).toLocaleDateString('pt-BR')}</option>
+                    ))}
+                </select>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="rounded-xl bg-green-50 p-3 dark:bg-green-900/20">
+                  <p className="mb-2 text-[11px] font-black uppercase tracking-wide text-green-700 dark:text-green-300">Indicador (%/parcela)</p>
+                  <div className="space-y-2">
+                    <div className="flex items-center gap-2"><label className="w-20 text-xs font-semibold text-gray-500 dark:text-gray-400" htmlFor="hist-ind-1">1ª–10ª</label><input id="hist-ind-1" inputMode="decimal" value={indRate1} onChange={(e) => setIndRate1(e.target.value)} className="w-full rounded-lg border border-gray-300 bg-white px-2 py-1.5 text-sm font-bold text-gray-900 dark:border-slate-600 dark:bg-slate-700 dark:text-white" placeholder="0,05" /></div>
+                    <div className="flex items-center gap-2"><label className="w-20 text-xs font-semibold text-gray-500 dark:text-gray-400" htmlFor="hist-ind-2">11ª–13ª</label><input id="hist-ind-2" inputMode="decimal" value={indRate2} onChange={(e) => setIndRate2(e.target.value)} className="w-full rounded-lg border border-gray-300 bg-white px-2 py-1.5 text-sm font-bold text-gray-900 dark:border-slate-600 dark:bg-slate-700 dark:text-white" placeholder="0,08" /></div>
+                    <div className="flex items-center gap-2"><label className="w-20 text-xs font-semibold text-gray-500 dark:text-gray-400" htmlFor="hist-ind-3">14ª+</label><input id="hist-ind-3" inputMode="decimal" value={indRate3} onChange={(e) => setIndRate3(e.target.value)} className="w-full rounded-lg border border-gray-300 bg-white px-2 py-1.5 text-sm font-bold text-gray-900 dark:border-slate-600 dark:bg-slate-700 dark:text-white" placeholder="0,1" /></div>
+                  </div>
+                </div>
+                <div className="rounded-xl bg-amber-50 p-3 dark:bg-amber-900/20">
+                  <p className="mb-2 text-[11px] font-black uppercase tracking-wide text-amber-700 dark:text-amber-300">Gestor (%/parcela)</p>
+                  <div className="space-y-2">
+                    <div className="flex items-center gap-2"><label className="w-20 text-xs font-semibold text-gray-500 dark:text-gray-400" htmlFor="hist-ges-1">1ª–10ª</label><input id="hist-ges-1" inputMode="decimal" value={indGestor1} onChange={(e) => setIndGestor1(e.target.value)} className="w-full rounded-lg border border-gray-300 bg-white px-2 py-1.5 text-sm font-bold text-gray-900 dark:border-slate-600 dark:bg-slate-700 dark:text-white" placeholder="0,03" /></div>
+                    <div className="flex items-center gap-2"><label className="w-20 text-xs font-semibold text-gray-500 dark:text-gray-400" htmlFor="hist-ges-2">11ª–13ª</label><input id="hist-ges-2" inputMode="decimal" value={indGestor2} onChange={(e) => setIndGestor2(e.target.value)} className="w-full rounded-lg border border-gray-300 bg-white px-2 py-1.5 text-sm font-bold text-gray-900 dark:border-slate-600 dark:bg-slate-700 dark:text-white" placeholder="0,06" /></div>
+                    <div className="flex items-center gap-2"><label className="w-20 text-xs font-semibold text-gray-500 dark:text-gray-400" htmlFor="hist-ges-3">14ª+</label><input id="hist-ges-3" inputMode="decimal" value={indGestor3} onChange={(e) => setIndGestor3(e.target.value)} className="w-full rounded-lg border border-gray-300 bg-white px-2 py-1.5 text-sm font-bold text-gray-900 dark:border-slate-600 dark:bg-slate-700 dark:text-white" placeholder="0,1" /></div>
+                  </div>
+                </div>
+              </div>
+
+              {(() => {
+                const indTotals = getIndicadorCommissionTotals(indLinkCommission, { rates: parseIndFaixas() });
+                const gesTotals = getIndicadorCommissionTotals(indLinkCommission, { rates: parseGestorFaixas() });
+                if (!parseIndFaixas() && !parseGestorFaixas()) return null;
+                return (
+                  <p className="rounded-xl bg-gray-50 px-4 py-3 text-sm font-semibold text-gray-700 dark:bg-slate-900/50 dark:text-gray-200">
+                    Indicador recebe <strong className="text-green-700 dark:text-green-300">{formatCurrency(indTotals.total)}</strong>
+                    {' '}• Gestor fica <strong className="text-amber-700 dark:text-amber-300">{formatCurrency(gesTotals.total)}</strong> nesta venda
+                  </p>
+                );
+              })()}
+
+              <p className="text-[11px] text-gray-400">
+                Ao confirmar, a condição é gravada na própria venda (regras por faixa) — ela passa a aparecer no histórico e no relatório de pagamento do indicador.
+              </p>
+            </div>
+
+            <div className="flex gap-2 border-t border-gray-100 dark:border-slate-700 px-5 py-4">
+              <button onClick={() => setIndLinkCommission(null)} className="flex-1 rounded-xl border border-gray-300 px-4 py-2.5 text-sm font-bold text-gray-700 transition hover:bg-gray-50 dark:border-slate-600 dark:text-gray-200 dark:hover:bg-slate-700">
+                Cancelar
+              </button>
+              <button
+                onClick={() => void handleConfirmIndLink()}
+                disabled={isSavingIndLink || !indLinkIndicadorId}
+                className="inline-flex flex-[2] items-center justify-center gap-2 rounded-xl bg-green-600 px-4 py-2.5 text-sm font-black text-white transition hover:bg-green-700 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {isSavingIndLink ? <Loader2 className="h-4 w-4 animate-spin" /> : <Target className="h-4 w-4" />}
+                Vincular indicador à venda
+              </button>
             </div>
           </div>
         </div>

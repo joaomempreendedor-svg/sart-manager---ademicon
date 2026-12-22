@@ -40,6 +40,7 @@ import {
   suggestCommissionsForIndicacao,
   updateIndicacao,
   buildCommissionFromLead,
+  applyIndicadorConditionToCommission,
   createIndicacoesPipelineWithDefaults,
   getIndicacoesPipeline,
 } from '@/lib/indicacoes';
@@ -503,12 +504,15 @@ export const Indicadores = () => {
     if (!linkingIndicacao) return;
     setIsLinking(true);
     try {
-      await updateCommission(commission.db_id || commission.id, {
-        indicacaoId: linkingIndicacao.id,
+      const member = memberByAuthId.get(linkingIndicacao.indicadorId);
+      const applied = applyIndicadorConditionToCommission(commission, {
+        indicadorNome: member?.name || linkingIndicacao.indicadorNome || 'Indicador',
         indicadorAuthId: linkingIndicacao.indicadorId,
-        indicadorRates: linkRates,
-        indicadorGestorRates: readLinkGestorRates(),
+        indicacaoId: linkingIndicacao.id,
+        indRates: linkRates,
+        gestorRates: readLinkGestorRates(),
       });
+      await updateCommission(commission.db_id || commission.id, applied);
       await updateIndicacao(linkingIndicacao.id, {
         commissionId: String(commission.id),
         indicadorRates: linkRates,
@@ -588,12 +592,23 @@ export const Indicadores = () => {
       const linkedCommission = commissions.find(
         (commission) => String(commission.id) === String(indicacao.commissionId),
       );
+      const linkedMember = memberByAuthId.get(indicacao.indicadorId);
+      const wasAngel = linkedCommission?.angelName && linkedMember?.name
+        ? linkedCommission.angelName === linkedMember.name
+        : false;
       await updateCommission(linkedCommission?.db_id || indicacao.commissionId, {
         indicacaoId: undefined,
         indicadorAuthId: undefined,
         indicadorCoefficient: undefined,
         indicadorRates: undefined,
         indicadorGestorRates: undefined,
+        ...(linkedCommission && wasAngel
+          ? {
+              angelName: undefined,
+              angelValue: 0,
+              netValue: ((Number(linkedCommission.consultantValue) || 0) + (Number(linkedCommission.managerValue) || 0)) * 0.8,
+            }
+          : {}),
       });
       await updateIndicacao(indicacao.id, { commissionId: undefined, coeficienteAplicado: undefined, indicadorRates: undefined, indicadorGestorRates: undefined });
       toast.success('Comissão desvinculada.');

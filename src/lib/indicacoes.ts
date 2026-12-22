@@ -425,6 +425,77 @@ export const buildCommissionFromLead = (
 };
 
 /**
+ * Aplica a condição gestor×indicador DENTRO da comissão (mesmo mecanismo do
+ * lançamento de venda): define o indicador como "anjo" da venda e grava os
+ * percentuais por faixa (gestor e indicador) nas regras, recalculando os
+ * valores brutos/líquido. Assim histórico e relatório de pagamento
+ * (conferência por anjo) enxergam o indicador com o coeficiente definido,
+ * sem cálculo paralelo. Taxas do consultor são preservadas.
+ */
+export const applyIndicadorConditionToCommission = (
+  commission: Commission,
+  params: {
+    indicadorNome: string;
+    indicadorAuthId?: string;
+    indicacaoId?: string;
+    indRates?: IndicadorRates;
+    gestorRates?: IndicadorRates;
+  },
+): Partial<Commission> => {
+  const credit = Number(commission.value) || 0;
+  const indRates = resolveIndicadorRates(params.indRates);
+  const gestorRates = resolveIndicadorRates(params.gestorRates);
+
+  const rateForFaixa = (rates: IndicadorRates | undefined, installment: number): number => {
+    if (!rates) return 0;
+    if (installment >= 14) return rates.p14_mais;
+    if (installment >= 11) return rates.p11_13;
+    return rates.p1_10;
+  };
+
+  let rules: Commission['customRules'];
+  if (commission.customRules && commission.customRules.length > 0) {
+    rules = commission.customRules.map((rule) => ({
+      ...rule,
+      managerRate: rateForFaixa(gestorRates, rule.startInstallment),
+      angelRate: rateForFaixa(indRates, rule.startInstallment),
+    }));
+  } else {
+    rules = [
+      { id: 'indicador-1-10', startInstallment: 1, endInstallment: 10, consultantRate: 0.1288, managerRate: rateForFaixa(gestorRates, 1), angelRate: rateForFaixa(indRates, 1) },
+      { id: 'indicador-11-13', startInstallment: 11, endInstallment: 13, consultantRate: 0.2374, managerRate: rateForFaixa(gestorRates, 11), angelRate: rateForFaixa(indRates, 11) },
+      { id: 'indicador-14-14', startInstallment: 14, endInstallment: 14, consultantRate: 0, managerRate: rateForFaixa(gestorRates, 14), angelRate: rateForFaixa(indRates, 14) },
+      { id: 'indicador-15-15', startInstallment: 15, endInstallment: 15, consultantRate: 0.3, managerRate: rateForFaixa(gestorRates, 15), angelRate: rateForFaixa(indRates, 15) },
+    ];
+  }
+
+  const totalInstallments = Number(commission.installments) || 15;
+  let consultantGross = 0;
+  let managerGross = 0;
+  let angelGross = 0;
+  for (let installment = 1; installment <= totalInstallments; installment += 1) {
+    const rule = rules.find((item) => installment >= item.startInstallment && installment <= item.endInstallment);
+    if (!rule) continue;
+    consultantGross += credit * ((Number(rule.consultantRate) || 0) / 100);
+    managerGross += credit * ((Number(rule.managerRate) || 0) / 100);
+    angelGross += credit * ((Number(rule.angelRate) || 0) / 100);
+  }
+
+  return {
+    angelName: params.indicadorNome,
+    customRules: rules,
+    consultantValue: consultantGross,
+    managerValue: managerGross,
+    angelValue: angelGross,
+    netValue: (consultantGross + managerGross + angelGross) * COMMISSION_TAX_MULTIPLIER,
+    indicacaoId: params.indicacaoId,
+    indicadorAuthId: params.indicadorAuthId,
+    indicadorRates: params.indRates,
+    indicadorGestorRates: params.gestorRates,
+  };
+};
+
+/**
  * Garante que a indicação tenha lead no CRM (primeira etapa ativa da primeira
  * pipeline ativa). Retorna o id do lead criado ou o já existente.
  */
