@@ -199,7 +199,7 @@ export const IndicadorComissoes = () => {
                   <p className="font-bold text-gray-900 dark:text-white">{formatCurrency(Number(commission.value) || 0)}</p>
                 </div>
                 <div>
-                  <p className="text-[11px] font-bold uppercase text-gray-400">Comissão total da operação</p>
+                  <p className="text-[11px] font-bold uppercase text-gray-400">Comissão total da operação (líquida)</p>
                   <p className="font-bold text-gray-900 dark:text-white">{formatCurrency(Number(commission.netValue) || 0)}</p>
                 </div>
                 <div>

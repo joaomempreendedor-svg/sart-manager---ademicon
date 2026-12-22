@@ -1235,7 +1235,7 @@ export const Indicadores = () => {
                     <p className="mt-2 text-xs font-semibold text-gray-600 dark:text-gray-300">
                       Indicador recebe <strong className="text-green-700 dark:text-green-300">{formatCurrency(linkPreview.total)}</strong>
                       {linkGestorPreview && <> • Gestor fica <strong className="text-amber-700 dark:text-amber-300">{formatCurrency(linkGestorPreview.total)}</strong></>}
-                      {' '}nesta venda (comissão total da operação: {formatCurrency(Number(selectedLinkCommission.netValue) || 0)})
+                      {' '}nesta venda (comissão total líquida da operação: {formatCurrency(Number(selectedLinkCommission.netValue) || 0)})
                     </p>
                   )}
                 </div>

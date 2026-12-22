@@ -3,6 +3,7 @@ import toast from 'react-hot-toast';
 import { KanbanSquare, Link2, Loader2, MessageCircle, RefreshCw, X } from 'lucide-react';
 
 import { useApp } from '@/context/AppContext';
+import { COMMISSION_TAX_MULTIPLIER } from '@/lib/commissionTax';
 import {
   createIndicacoesPipelineWithDefaults,
   DEFAULT_INDICACOES_STAGES,
@@ -499,7 +500,7 @@ export const IndicadoresCrm: React.FC<IndicadoresCrmProps> = ({ indicacoes, onRe
                     </p>
                     <div className="mt-3 grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
                       <div><p className="text-[11px] font-bold uppercase text-gray-400">Crédito</p><p className="font-bold text-gray-900 dark:text-white">{Number(selectedCommission.value || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</p></div>
-                      <div><p className="text-[11px] font-bold uppercase text-gray-400">Comissão total</p><p className="font-bold text-gray-900 dark:text-white">{Number(selectedCommission.netValue || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</p></div>
+                      <div><p className="text-[11px] font-bold uppercase text-gray-400">Comissão total (bruta)</p><p className="font-bold text-gray-900 dark:text-white">{(((Number(selectedCommission.consultantValue) || 0) + (Number(selectedCommission.managerValue) || 0) + (Number(selectedCommission.angelValue) || 0)) + (selectedCommissionTotals ? selectedCommissionTotals.total / COMMISSION_TAX_MULTIPLIER : 0)).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</p></div>
                       <div><p className="text-[11px] font-bold uppercase text-gray-400">Do indicador (total)</p><p className="font-bold text-green-700 dark:text-green-300">{selectedCommissionTotals.total.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</p></div>
                       <div><p className="text-[11px] font-bold uppercase text-gray-400">Recebido / a receber</p><p className="font-bold text-gray-900 dark:text-white">{selectedCommissionTotals.recebidas.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })} / {selectedCommissionTotals.aReceber.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</p></div>
                     </div>
