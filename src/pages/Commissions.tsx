@@ -648,7 +648,15 @@ export const Commissions = () => {
     const manVal = credit * (ratesArePercent ? (manRate / 100) : manRate) * taxMultiplier;
     const angelVal = credit * (ratesArePercent ? (angelRate / 100) : angelRate) * taxMultiplier;
 
-    return { cons: consVal, man: manVal, angel: angelVal, indicador: getIndicadorInstallmentValue(commission, installment) };
+    // Indicador: usa os percentuais efetivos (venda → cadastro dele → padrão
+    // global), para vendas antigas sem snapshot não zerarem. Só até a 13ª.
+    const indMember = teamMembers.find((m) => (m.authUserId || m.id) === commission.indicadorAuthId || m.name === commission.indicadorNome);
+    const effIndRates = getEffectiveIndicadorRates(commission, undefined, indMember, indicadorDefaultCommission);
+    const indicadorVal = effIndRates && installment < 14
+      ? credit * ((installment >= 11 ? effIndRates.p11_13 : effIndRates.p1_10) / 100) * taxMultiplier
+      : 0;
+
+    return { cons: consVal, man: manVal, angel: angelVal, indicador: indicadorVal };
   };
 
   const handleSaveCommission = async (e: React.FormEvent) => {
