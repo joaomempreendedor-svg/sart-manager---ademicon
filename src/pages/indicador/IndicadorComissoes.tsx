@@ -3,7 +3,7 @@ import { Banknote, CalendarDays, Loader2 } from 'lucide-react';
 
 import { useApp } from '@/context/AppContext';
 import { useAuth } from '@/context/AuthContext';
-import { fetchIndicacoes, formatIndicadorRates, getIndicadorCommissionTotals, getIndicadorPrevia } from '@/lib/indicacoes';
+import { fetchIndicacoes, formatIndicadorRates, getIndicadorCommissionTotals, getIndicadorMonthlyAmounts, getIndicadorPrevia } from '@/lib/indicacoes';
 import { Indicacao } from '@/types';
 
 const formatCurrency = (value: number) =>
@@ -88,6 +88,17 @@ export const IndicadorComissoes = () => {
     return { recebidas, aReceber };
   }, [linkedRows]);
 
+  const monthlyAmounts = useMemo(
+    () => getIndicadorMonthlyAmounts(indicacoes, commissions),
+    [indicacoes, commissions],
+  );
+  const formatMonthLabel = (month: string) => {
+    const parsed = new Date(`${month}-01T00:00:00`);
+    if (isNaN(parsed.getTime())) return month;
+    const label = parsed.toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
+    return label.charAt(0).toUpperCase() + label.slice(1);
+  };
+
   const previa = useMemo(
     () => getIndicadorPrevia(indicacoes, crmLeads, crmStages, defaultCoefficientInput),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -126,6 +137,39 @@ export const IndicadorComissoes = () => {
           <p className="mt-2 text-2xl font-black text-green-900 dark:text-green-200">{formatCurrency(summary.recebidas)}</p>
         </div>
       </div>
+
+      {monthlyAmounts.byMonth.length > 0 && (
+        <div className="mb-6 rounded-2xl border border-gray-200 bg-white p-5 shadow-sm dark:border-slate-700 dark:bg-slate-800">
+          <h2 className="mb-1 flex items-center gap-2 font-bold text-gray-900 dark:text-white">
+            <CalendarDays className="h-5 w-5 text-emerald-600" /> A receber por mês
+          </h2>
+          <p className="mb-4 text-xs text-gray-400">
+            Conforme cada parcela é paga, o valor entra na competência daquele mês — mesmo fluxo do consultor.
+            {' '}Neste mês: <strong className="text-emerald-700 dark:text-emerald-300">{formatCurrency(monthlyAmounts.toReceiveThisMonth)}</strong>.
+          </p>
+          <div className="space-y-2">
+            {monthlyAmounts.byMonth.map((row) => (
+              <div
+                key={row.month}
+                className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-4 py-2.5 text-sm ${
+                  row.month === monthlyAmounts.currentMonth
+                    ? 'border-emerald-300 bg-emerald-50 dark:border-emerald-700/60 dark:bg-emerald-900/20'
+                    : 'border-gray-200 bg-gray-50 dark:border-slate-700 dark:bg-slate-900/40'
+                }`}
+              >
+                <span className="font-bold text-gray-900 dark:text-white">{formatMonthLabel(row.month)}</span>
+                <span className="text-xs text-gray-400">{row.count} {row.count === 1 ? 'parcela' : 'parcelas'}</span>
+                <span className="text-xs text-gray-500 dark:text-gray-400">
+                  Recebido/a receber: <strong className="text-green-700 dark:text-green-300">{formatCurrency(row.paidTotal)}</strong>
+                  {' / '}
+                  <strong className="text-yellow-700 dark:text-yellow-300">{formatCurrency(row.pendingTotal)}</strong>
+                </span>
+                <span className="font-black text-gray-900 dark:text-white">{formatCurrency(row.total)}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {linkedRows.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-gray-300 bg-white p-10 text-center dark:border-slate-600 dark:bg-slate-800">

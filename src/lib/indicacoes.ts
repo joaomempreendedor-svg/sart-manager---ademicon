@@ -337,6 +337,67 @@ export const suggestCommissionsForIndicacao = (indicacao: Indicacao, commissions
   return scored.map((item) => item.commission);
 };
 
+export interface IndicadorMonthAmount {
+  month: string; // yyyy-mm
+  total: number;
+  paidTotal: number;
+  pendingTotal: number;
+  count: number;
+}
+
+/**
+ * Valores do indicador por mês de competência, seguindo o fluxo do consultor:
+ * parcela paga na competência entra como "a receber" daquele mês; pendentes
+ * aparecem nos meses seguintes conforme a competência de cada parcela.
+ */
+export const getIndicadorMonthlyAmounts = (
+  indicacoes: Indicacao[],
+  commissions: Commission[],
+): { currentMonth: string; toReceiveThisMonth: number; byMonth: IndicadorMonthAmount[] } => {
+  const commissionsById = new Map(commissions.map((commission) => [String(commission.id), commission]));
+  const now = new Date();
+  const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  const byMonthMap = new Map<string, IndicadorMonthAmount>();
+
+  indicacoes.forEach((indicacao) => {
+    if (!indicacao.commissionId) return;
+    const base = commissionsById.get(String(indicacao.commissionId));
+    if (!base) return;
+    const commission: Commission = {
+      ...base,
+      indicadorNome: base.indicadorNome || indicacao.indicadorNome,
+      indicadorRates: indicacao.indicadorRates ?? base.indicadorRates,
+      indicadorCoefficient: indicacao.coeficienteAplicado ?? base.indicadorCoefficient,
+    };
+    Object.entries(commission.installmentDetails || {}).forEach(([num, info]) => {
+      if (info.status === 'Cancelado' || !info.competenceMonth) return;
+      const installmentNumber = parseInt(num, 10);
+      if (!Number.isFinite(installmentNumber) || installmentNumber >= 14) return;
+      const value = getIndicadorInstallmentValue(commission, installmentNumber);
+      if (value <= 0) return;
+      const existing = byMonthMap.get(info.competenceMonth) || {
+        month: info.competenceMonth,
+        total: 0,
+        paidTotal: 0,
+        pendingTotal: 0,
+        count: 0,
+      };
+      existing.total += value;
+      existing.count += 1;
+      if (info.status === 'Pago') existing.paidTotal += value;
+      else existing.pendingTotal += value;
+      byMonthMap.set(info.competenceMonth, existing);
+    });
+  });
+
+  const byMonth = Array.from(byMonthMap.values()).sort((a, b) => a.month.localeCompare(b.month));
+  return {
+    currentMonth,
+    toReceiveThisMonth: byMonthMap.get(currentMonth)?.paidTotal || 0,
+    byMonth,
+  };
+};
+
 export const normalizePhoneDigits = (value: string) => String(value || '').replace(/\D/g, '');
 
 /** Taxas padrão do consultor nas faixas (%), mesmas frações do cálculo atual de comissões. */

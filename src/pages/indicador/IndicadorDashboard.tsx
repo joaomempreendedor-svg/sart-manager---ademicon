@@ -30,6 +30,7 @@ import {
   findDuplicatePhone,
   formatIndicadorRates,
   getIndicadorCommissionTotals,
+  getIndicadorMonthlyAmounts,
   getIndicadorPrevia,
   getLeadForIndicacao,
   getStageForLead,
@@ -208,6 +209,18 @@ export const IndicadorDashboard = () => {
     }
   };
 
+  const monthlyAmounts = useMemo(
+    () => getIndicadorMonthlyAmounts(indicacoes, commissions),
+    [indicacoes, commissions],
+  );
+  const upcomingMonths = monthlyAmounts.byMonth.filter((row) => row.month >= monthlyAmounts.currentMonth && row.pendingTotal > 0).slice(0, 6);
+  const formatMonthLabel = (month: string) => {
+    const parsed = new Date(`${month}-01T00:00:00`);
+    if (isNaN(parsed.getTime())) return month;
+    const label = parsed.toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
+    return label.charAt(0).toUpperCase() + label.slice(1);
+  };
+
   const recentIndicacoes = indicacoes.slice(0, 5);
 
   if (isLoading) {
@@ -259,6 +272,25 @@ export const IndicadorDashboard = () => {
           <p className="mt-2 text-2xl font-black text-green-900 dark:text-green-200 sm:text-3xl">{formatCurrency(totals.recebidas)}</p>
           <p className="mt-1 text-xs text-green-700 dark:text-green-400">Parcelas já pagas a você</p>
         </div>
+      </div>
+
+      <div className="mb-4 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 dark:border-emerald-800/50 dark:bg-emerald-900/20">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="flex items-center gap-2 text-sm font-bold text-emerald-900 dark:text-emerald-200">
+            <CalendarDays className="h-5 w-5" />
+            Para receber em {formatMonthLabel(monthlyAmounts.currentMonth)}: {formatCurrency(monthlyAmounts.toReceiveThisMonth)}
+          </p>
+          <p className="text-xs text-emerald-700 dark:text-emerald-300">Parcelas pagas com competência neste mês — mesmo fluxo do consultor (receber até dia 05)</p>
+        </div>
+        {upcomingMonths.length > 0 && (
+          <div className="mt-3 flex flex-wrap gap-2">
+            {upcomingMonths.map((row) => (
+              <span key={row.month} className="rounded-full bg-white px-3 py-1 text-xs font-bold text-emerald-800 shadow-sm dark:bg-slate-800 dark:text-emerald-300">
+                {formatMonthLabel(row.month)}: {formatCurrency(row.pendingTotal)} ({row.count} {row.count === 1 ? 'parcela' : 'parcelas'})
+              </span>
+            ))}
+          </div>
+        )}
       </div>
 
       <div className="mb-8 grid grid-cols-1 gap-4 sm:grid-cols-3">
