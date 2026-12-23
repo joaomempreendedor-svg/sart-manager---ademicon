@@ -368,7 +368,7 @@ export const IndicadorDashboard = () => {
                     <p className="font-bold text-gray-900 dark:text-white">{indicacao.nomeIndicado}</p>
                     <p className="text-xs text-gray-400">
                       {formatDateBR(indicacao.created_at)}
-                      {lead ? ` • Consultor: ${resolveMemberName(teamMembers, lead.consultant_id) || 'aguardando atribuição'}` : ''}
+
                     </p>
                   </div>
                   <span className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${statusClasses[status]}`}>{status}</span>

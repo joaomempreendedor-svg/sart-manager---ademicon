@@ -1055,7 +1055,6 @@ export const Indicadores = () => {
                 <th className="px-4 py-3">Indicador</th>
                 <th className="px-4 py-3">Data</th>
                 <th className="px-4 py-3">Status</th>
-                <th className="px-4 py-3">Consultor (CRM)</th>
                 <th className="px-4 py-3">Comissão</th>
                 <th className="px-4 py-3 text-right">Ações</th>
               </tr>
@@ -1078,31 +1077,6 @@ export const Indicadores = () => {
                     <td className="px-4 py-3">
                       <span className="rounded-full bg-gray-100 px-2.5 py-1 text-[11px] font-bold text-gray-700 dark:bg-slate-700 dark:text-gray-300">{status}</span>
                     </td>
-                    <td className="px-4 py-3">
-                      {lead ? (
-                        <select
-                          value={lead.consultant_id || ''}
-                          onChange={async (event) => {
-                            try {
-                              await updateCrmLead(lead.id, { consultant_id: event.target.value || null });
-                              toast.success('Consultor atribuído à indicação!');
-                            } catch {
-                              toast.error('Erro ao atribuir consultor.');
-                            }
-                          }}
-                          className="max-w-[190px] rounded-lg border border-gray-300 bg-white px-2 py-1.5 text-xs font-semibold text-gray-700 dark:border-slate-600 dark:bg-slate-700 dark:text-gray-200"
-                        >
-                          <option value="">Aguardando atribuição</option>
-                          {consultores.map((consultor) => (
-                            <option key={consultor.id} value={consultor.authUserId || ''}>
-                              {consultor.name}
-                            </option>
-                          ))}
-                        </select>
-                      ) : (
-                        <span className="text-xs text-gray-400">sem lead no CRM</span>
-                      )}
-                    </td>
                     <td className="px-4 py-3 text-gray-600 dark:text-gray-300">
                       {commission ? (
                         <span>
@@ -1122,7 +1096,7 @@ export const Indicadores = () => {
               })}
               {filteredIndicacoes.length === 0 && (
                 <tr>
-                  <td colSpan={7} className="px-4 py-8 text-center text-sm text-gray-400">
+                  <td colSpan={6} className="px-4 py-8 text-center text-sm text-gray-400">
                     Nenhuma indicação para este filtro.
                   </td>
                 </tr>

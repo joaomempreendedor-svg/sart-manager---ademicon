@@ -445,7 +445,6 @@ export const IndicadoresCrm: React.FC<IndicadoresCrmProps> = ({ indicacoes, onRe
                     <dd className="whitespace-pre-wrap text-sm text-gray-700 dark:text-gray-200">{selectedIndicacao.conversa || '—'}</dd>
                   </div>
                   <div><dt className="text-[11px] uppercase text-gray-400">Consentimento para contato</dt><dd className="font-bold text-gray-900 dark:text-white">{selectedIndicacao.consentimento ? 'Autorizado' : 'Não registrado'}</dd></div>
-                  <div><dt className="text-[11px] uppercase text-gray-400">Consultor responsável</dt><dd className="font-bold text-gray-900 dark:text-white">{resolveMemberName(teamMembers, selectedLead?.consultant_id) || 'Aguardando atribuição'}</dd></div>
                 </dl>
               </section>
 

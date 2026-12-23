@@ -122,9 +122,6 @@ export const IndicadorMinhasIndicacoes = () => {
                   <p className="mt-2 text-sm text-gray-600 dark:text-gray-300">“{indicacao.conversa}”</p>
                 )}
                 <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-500 dark:text-gray-400">
-                  <span>
-                    Consultor: <strong className="text-gray-700 dark:text-gray-200">{resolveMemberName(teamMembers, lead?.consultant_id) || 'aguardando atribuição'}</strong>
-                  </span>
                   {status === 'Venda realizada' && soldCredit ? (
                     <span>
                       Resultado: <strong className="text-green-600 dark:text-green-400">Venda de {formatCurrency(Number(soldCredit))}</strong>

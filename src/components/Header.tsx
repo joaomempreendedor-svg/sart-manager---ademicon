@@ -31,7 +31,7 @@ export const Header: React.FC<HeaderProps> = ({ isSidebarOpen, toggleSidebar, us
         {isSidebarOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
       </button>
       {user?.role === 'INDICADOR' && (
-        <div className="mx-auto flex items-center gap-2">
+        <div className="absolute left-1/2 top-1/2 flex -translate-x-1/2 -translate-y-1/2 items-center gap-2">
           <div className="rounded-lg bg-brand-500 p-1.5 text-white shadow-sm">
             <TrendingUp className="h-4 w-4" strokeWidth={3} />
           </div>
