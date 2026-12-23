@@ -248,7 +248,7 @@ export const IndicadorDashboard = () => {
             <p className="flex items-center gap-2 text-xs font-black uppercase tracking-widest text-white/85">
               <DollarSign className="h-4 w-4" /> Total de Comissões Geradas
             </p>
-            <p className="mt-1 text-4xl font-black leading-none sm:text-5xl">
+            <p className="mt-1 break-all text-3xl font-black leading-tight sm:text-5xl">
               {formatCurrency(totals.recebidas + totals.aReceber)}
             </p>
             <p className="mt-2 text-sm text-white/75">
@@ -394,7 +394,7 @@ export const IndicadorDashboard = () => {
                   value={nomeIndicado}
                   onChange={(event) => setNomeIndicado(event.target.value)}
                   placeholder="Ex.: Maria Silva"
-                  className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500 dark:border-slate-600 dark:bg-slate-700 dark:text-white"
+                  className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-base text-gray-900 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500 dark:border-slate-600 dark:bg-slate-700 dark:text-white sm:text-sm"
                 />
               </div>
 
@@ -412,7 +412,7 @@ export const IndicadorDashboard = () => {
                     onChange={(event) => setTelefone(event.target.value)}
                     onBlur={handlePhoneBlur}
                     placeholder="(44) 99999-0000"
-                    className="w-full rounded-lg border border-gray-300 bg-white py-2.5 pl-10 pr-3 text-sm text-gray-900 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500 dark:border-slate-600 dark:bg-slate-700 dark:text-white"
+                    className="w-full rounded-lg border border-gray-300 bg-white py-2.5 pl-10 pr-3 text-base text-gray-900 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500 dark:border-slate-600 dark:bg-slate-700 dark:text-white sm:text-sm"
                   />
                 </div>
                 {duplicateWarning && (
@@ -433,7 +433,7 @@ export const IndicadorDashboard = () => {
                   value={conversa}
                   onChange={(event) => setConversa(event.target.value)}
                   placeholder="Ex.: Tem interesse em comprar um imóvel e quer receber uma proposta."
-                  className="w-full resize-y rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500 dark:border-slate-600 dark:bg-slate-700 dark:text-white"
+                  className="w-full resize-y rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-base text-gray-900 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500 dark:border-slate-600 dark:bg-slate-700 dark:text-white sm:text-sm"
                 />
               </div>
 

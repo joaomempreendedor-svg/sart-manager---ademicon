@@ -354,7 +354,7 @@ const PublicCommissionConference = ({
             <div className="mb-2 flex items-center gap-2 text-sm font-medium text-white/80">
               <User className="h-4 w-4" /> Consultor
             </div>
-            <h2 className="text-3xl font-bold sm:text-4xl">{decodedName}</h2>
+            <h2 className="break-words text-3xl font-bold sm:text-4xl">{decodedName}</h2>
             <p className="mt-2 text-sm text-white/75">{allCommissions.length} registro{allCommissions.length !== 1 ? 's' : ''} (vendas + anjo + indicador)</p>
           </div>
         </div>

@@ -119,7 +119,7 @@ export const IndicadorRanking = () => {
                     <p className={`mt-1 truncate font-black text-gray-900 dark:text-white ${position === 1 ? 'text-base sm:text-xl' : 'text-sm sm:text-base'}`}>
                       {row.nome} {isMe && <span className="ml-1 rounded-full bg-brand-600 px-2 py-0.5 align-middle text-[10px] font-bold text-white">VOCÊ</span>}
                     </p>
-                    <p className={`font-black text-emerald-700 dark:text-emerald-300 ${position === 1 ? 'text-lg sm:text-2xl' : 'text-base sm:text-lg'}`}>
+                    <p className={`break-all font-black leading-tight text-emerald-700 dark:text-emerald-300 ${position === 1 ? 'text-base sm:text-2xl' : 'text-sm sm:text-lg'}`}>
                       {formatCurrency(row.comissaoGerada)}
                     </p>
                     <p className="text-[11px] font-semibold text-gray-500 dark:text-gray-400">
