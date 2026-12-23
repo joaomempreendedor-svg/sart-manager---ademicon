@@ -229,7 +229,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
   const refetchCommissions = useCallback(async () => {
     if (!user || isFetchingRef.current) return;
-    const allowedRoles = ['GESTOR', 'ADMIN', 'SECRETARIA'];
+    const allowedRoles = ['GESTOR', 'ADMIN', 'SECRETARIA', 'INDICADOR'];
     if (!allowedRoles.includes(user.role)) {
       setCommissions([]);
       return;
