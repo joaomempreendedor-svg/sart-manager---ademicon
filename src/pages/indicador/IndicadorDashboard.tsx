@@ -236,6 +236,14 @@ export const IndicadorDashboard = () => {
             Cadastre novas oportunidades e acompanhe suas comissões em tempo real.
           </p>
 
+          <button
+            onClick={() => setIsModalOpen(true)}
+            className="mt-5 flex w-full items-center justify-center gap-2 rounded-2xl bg-white px-8 py-4 text-lg font-black text-emerald-800 shadow-lg transition hover:bg-emerald-50 sm:w-auto"
+          >
+            <Plus className="h-6 w-6" />
+            ADICIONAR INDICAÇÃO
+          </button>
+
           <div className="mt-6">
             <p className="flex items-center gap-2 text-xs font-black uppercase tracking-widest text-white/85">
               <DollarSign className="h-4 w-4" /> Total de Comissões Geradas
@@ -248,13 +256,7 @@ export const IndicadorDashboard = () => {
             </p>
           </div>
 
-          <button
-            onClick={() => setIsModalOpen(true)}
-            className="mt-6 flex w-full items-center justify-center gap-2 rounded-2xl bg-white px-8 py-4 text-lg font-black text-emerald-800 shadow-lg transition hover:bg-emerald-50 sm:w-auto"
-          >
-            <Plus className="h-6 w-6" />
-            ADICIONAR INDICAÇÃO
-          </button>
+
         </div>
       </div>
 

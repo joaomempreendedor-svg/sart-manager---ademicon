@@ -172,6 +172,10 @@ const PublicCommissionConference = ({
 
       const full = standardizeCommissionTaxRate({ ...commission, db_id: item.id, criado_em: item.created_at } as Commission);
 
+      if (full.indicadorNome && !full.indicadorRates && full.indicadorCoefficient === undefined && defaultIndicadorRates) {
+        full.indicadorRates = defaultIndicadorRates;
+      }
+
       if (commission.consultant === matchedName) {
         results.push({ ...full, myRole: 'consultant', myValue: commission.consultantValue || 0 });
       }
@@ -180,14 +184,10 @@ const PublicCommissionConference = ({
         results.push({ ...full, myRole: 'angel', myValue: commission.angelValue || 0 });
       }
 
-      if (commission.indicadorNome && !commission.indicadorRates && commission.indicadorCoefficient === undefined && defaultIndicadorRates) {
-        commission.indicadorRates = defaultIndicadorRates;
-      }
-
       if (commission.indicadorNome && commission.indicadorNome === matchedName) {
         let indicadorLiquidTotal = 0;
         for (let i = 1; i <= (commission.installments || 15); i += 1) {
-          indicadorLiquidTotal += getIndicadorInstallmentValue(commission, i, true);
+          indicadorLiquidTotal += getIndicadorInstallmentValue(full, i, true);
         }
         results.push({ ...full, myRole: 'indicador', myValue: indicadorLiquidTotal });
       }
