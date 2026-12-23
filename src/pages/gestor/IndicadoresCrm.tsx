@@ -143,9 +143,7 @@ export const IndicadoresCrm: React.FC<IndicadoresCrmProps> = ({ indicacoes, onRe
   useEffect(() => {
     if (syncAttemptedRef.current) return;
     syncAttemptedRef.current = true;
-    if (indicacoes.some((indicacao) => !indicacao.crmLeadId)) {
-      void syncMissingLeads();
-    }
+    void syncMissingLeads();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [indicacoes.length]);
 

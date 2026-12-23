@@ -330,8 +330,7 @@ export const buildIndicadorRanking = (
     let vendas = 0;
     let volume = 0;
     ownIndicacoes.forEach((indicacao) => {
-      if (!indicacao.commissionId) return;
-      const commission = commissionsById.get(String(indicacao.commissionId));
+      const commission = findCommissionForIndicacao(indicacao, commissions);
       if (!commission) return;
       if (!isInRange(commission.date, start, end)) return;
       vendas += 1;
