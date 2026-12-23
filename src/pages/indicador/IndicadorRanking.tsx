@@ -106,14 +106,14 @@ export const IndicadorRanking = () => {
       ) : (
         <>
           {podiumRows.length > 0 && (
-            <div className="mb-6 grid grid-cols-3 items-end gap-2 sm:gap-4">
+            <div className="mb-6 flex flex-col gap-2 sm:grid sm:grid-cols-3 sm:items-end sm:gap-4">
               {podiumOrder.map(({ row, position }) => {
                 const style = podiumStyles[position - 1];
                 const isMe = row.id === user?.id;
                 return (
                   <div
                     key={row.id}
-                    className={`rounded-t-3xl border-2 ${style.ring} ${style.height} px-2 py-3 text-center shadow-sm sm:px-4 ${position === 1 ? '-translate-y-2 sm:-translate-y-3' : ''}`}
+                    className={`rounded-t-3xl border-2 ${style.ring} ${style.height} px-2 py-3 text-center shadow-sm sm:px-4 ${position === 1 ? 'order-1 sm:order-2 sm:-translate-y-3' : position === 2 ? 'order-2 sm:order-1' : 'order-3 sm:order-3'}`}
                   >
                     <div className="text-3xl sm:text-4xl">{style.medal}</div>
                     <p className={`mt-1 truncate font-black text-gray-900 dark:text-white ${position === 1 ? 'text-base sm:text-xl' : 'text-sm sm:text-base'}`}>
@@ -132,7 +132,48 @@ export const IndicadorRanking = () => {
           )}
 
           <div className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-800">
-            <div className="overflow-x-auto">
+            <div className="space-y-2 p-3 sm:hidden">
+              {ranking.map((row, index) => {
+                const isMe = row.id === user?.id;
+                const barPercent = leaderCommission > 0 ? Math.max(4, Math.round((row.comissaoGerada / leaderCommission) * 100)) : 0;
+                return (
+                  <div key={row.id} className={`rounded-2xl border p-4 ${isMe ? 'border-brand-300 bg-brand-50 dark:border-brand-800 dark:bg-brand-900/20' : index < 3 ? 'border-amber-200 bg-amber-50/60 dark:border-amber-800/40 dark:bg-amber-900/10' : 'border-gray-200 bg-gray-50 dark:border-slate-700 dark:bg-slate-900/40'}`}>
+                    <div className="flex items-center gap-3">
+                      <span className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-full bg-white text-lg font-black shadow-sm dark:bg-slate-800 dark:text-white">{medalFor(index + 1)}</span>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate font-black text-gray-900 dark:text-white">
+                          {row.nome}
+                          {isMe && <span className="ml-2 rounded-full bg-brand-600 px-2 py-0.5 align-middle text-[10px] font-bold text-white">VOCÊ</span>}
+                        </p>
+                        <p className="text-[11px] font-bold uppercase tracking-wide text-gray-400">{index + 1}º lugar no programa</p>
+                      </div>
+                      <div className="text-right">
+                        <p className="text-[10px] font-bold uppercase tracking-wide text-gray-400">Comissão</p>
+                        <p className="text-lg font-black leading-tight text-emerald-700 dark:text-emerald-300">{formatCurrency(row.comissaoGerada)}</p>
+                      </div>
+                    </div>
+                    <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white dark:bg-slate-700">
+                      <div className="h-1.5 rounded-full bg-emerald-500" style={{ width: `${barPercent}%` }} />
+                    </div>
+                    <div className="mt-3 grid grid-cols-3 gap-2 text-center">
+                      <div className="rounded-xl bg-white px-2 py-2 dark:bg-slate-800">
+                        <p className="text-base font-black text-gray-900 dark:text-white">{row.indicacoes}</p>
+                        <p className="text-[10px] font-bold uppercase text-gray-400">Indicações</p>
+                      </div>
+                      <div className="rounded-xl bg-white px-2 py-2 dark:bg-slate-800">
+                        <p className="text-base font-black text-gray-900 dark:text-white">{row.vendas}</p>
+                        <p className="text-[10px] font-bold uppercase text-gray-400">Vendas</p>
+                      </div>
+                      <div className="rounded-xl bg-white px-2 py-2 dark:bg-slate-800">
+                        <p className="break-all text-base font-black text-gray-900 dark:text-white">{formatCurrency(row.volume)}</p>
+                        <p className="text-[10px] font-bold uppercase text-gray-400">Crédito vendido</p>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            <div className="hidden overflow-x-auto sm:block">
               <table className="w-full min-w-[720px] text-sm">
                 <thead>
                   <tr className="border-b border-gray-100 text-left text-xs uppercase tracking-wide text-gray-400 dark:border-slate-700">

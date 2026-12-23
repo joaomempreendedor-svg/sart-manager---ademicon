@@ -544,6 +544,39 @@ export const buildRankingGeral = (params: {
   );
 };
 
+export const PROSPECCAO_PIPELINE_NAME = 'Prospecção de Indicadores';
+
+export const DEFAULT_PROSPECCAO_STAGES: Array<{ name: string; is_won: boolean; is_lost: boolean; is_no_show: boolean }> = [
+  { name: 'Prospect', is_won: false, is_lost: false, is_no_show: false },
+  { name: 'Contato feito', is_won: false, is_lost: false, is_no_show: false },
+  { name: 'Reunião marcada', is_won: false, is_lost: false, is_no_show: false },
+  { name: 'Proposta apresentada', is_won: false, is_lost: false, is_no_show: false },
+  { name: 'Indicador', is_won: true, is_lost: false, is_no_show: false },
+];
+
+export const getProspeccaoPipeline = (pipelines: CrmPipeline[]): CrmPipeline | null => {
+  return pipelines.find((pipeline) => normalizeKey(pipeline.name).includes('prospec')) || null;
+};
+
+export const createProspeccaoPipelineWithDefaults = async (
+  addPipeline: (name: string) => Promise<CrmPipeline>,
+  addStage: (stage: Omit<CrmStage, 'id' | 'user_id' | 'created_at'>) => Promise<CrmStage>,
+): Promise<CrmPipeline> => {
+  const pipeline = await addPipeline(PROSPECCAO_PIPELINE_NAME);
+  for (const [index, stage] of DEFAULT_PROSPECCAO_STAGES.entries()) {
+    await addStage({
+      pipeline_id: pipeline.id,
+      name: stage.name,
+      order_index: index,
+      is_active: true,
+      is_won: stage.is_won,
+      is_lost: stage.is_lost,
+      is_no_show: stage.is_no_show,
+    });
+  }
+  return pipeline;
+};
+
 export const normalizePhoneDigits = (value: string) => String(value || '').replace(/\D/g, '');
 
 /** Taxas padrão do consultor nas faixas (%), mesmas frações do cálculo atual de comissões. */
@@ -762,12 +795,21 @@ export const DEFAULT_INDICACOES_STAGES: Array<{ name: string; is_won: boolean; i
  * Se houver duplicadas ("Indicações" criada mais de uma vez), vence a com
  * mais etapas; empate fica com a primeira da lista. */
 export const getIndicacoesPipeline = (pipelines: CrmPipeline[], stages?: CrmStage[]): CrmPipeline | null => {
-  const named = pipelines.filter((pipeline) => normalizeKey(pipeline.name).includes('indicac'));
+  // ATENÇÃO: "Prospecção de Indicadores" também contém "indicac" — é OUTRA
+  // pipeline (recrutamento). Exclui qualquer nome com "prospec" daqui.
+  const named = pipelines.filter((pipeline) => {
+    const name = normalizeKey(pipeline.name);
+    return name.includes('indicac') && !name.includes('prospec');
+  });
   if (named.length === 0) return null;
   if (!stages || stages.length === 0) return named[0];
   const counts = new Map<string, number>();
   stages.forEach((stage) => counts.set(stage.pipeline_id, (counts.get(stage.pipeline_id) || 0) + 1));
-  return [...named].sort((a, b) => (counts.get(b.id) || 0) - (counts.get(a.id) || 0))[0];
+  return [...named].sort((a, b) => {
+    const byCount = (counts.get(b.id) || 0) - (counts.get(a.id) || 0);
+    if (byCount !== 0) return byCount;
+    return String((a as any).created_at || '').localeCompare(String((b as any).created_at || ''));
+  })[0];
 };
 
 export const createIndicacoesPipelineWithDefaults = async (

@@ -57,13 +57,13 @@ export const IndicadorSidebar: React.FC<IndicadorSidebarProps> = ({
             <LayoutDashboard className="w-5 h-5 flex-shrink-0" />
             {!isSidebarCollapsed && <span>Painel</span>}
           </NavLink>
-          <NavLink to="/indicador/minhas-indicacoes" className={linkClass} onClick={toggleSidebar}>
-            <ListChecks className="w-5 h-5 flex-shrink-0" />
-            {!isSidebarCollapsed && <span>Minhas Indicações</span>}
-          </NavLink>
           <NavLink to="/indicador/ranking" className={linkClass} onClick={toggleSidebar}>
             <Trophy className="w-5 h-5 flex-shrink-0" />
             {!isSidebarCollapsed && <span>Ranking</span>}
+          </NavLink>
+          <NavLink to="/indicador/minhas-indicacoes" className={linkClass} onClick={toggleSidebar}>
+            <ListChecks className="w-5 h-5 flex-shrink-0" />
+            {!isSidebarCollapsed && <span>Minhas Indicações</span>}
           </NavLink>
           <NavLink to="/indicador/comissoes" className={linkClass} onClick={toggleSidebar}>
             <Banknote className="w-5 h-5 flex-shrink-0" />

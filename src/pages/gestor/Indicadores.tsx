@@ -51,6 +51,7 @@ import {
   RankingFakeProfile,
 } from '@/lib/indicacoes';
 import { IndicadoresCrm } from '@/pages/gestor/IndicadoresCrm';
+import { IndicadoresProspeccao, ProspectConversionInput } from '@/pages/gestor/IndicadoresProspeccao';
 import StageModal from '@/components/crm/StageModal';
 import { Commission, CrmStage, Indicacao, IndicadorRates, TeamMember } from '@/types';
 
@@ -85,7 +86,7 @@ export const Indicadores = () => {
 
   const [indicacoes, setIndicacoes] = useState<Indicacao[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<'gestao' | 'crm'>('gestao');
+  const [activeTab, setActiveTab] = useState<'gestao' | 'crm' | 'prospeccao'>('gestao');
   const [defInd1, setDefInd1] = useState('');
   const [defInd2, setDefInd2] = useState('');
   const [defGes1, setDefGes1] = useState('');
@@ -97,6 +98,7 @@ export const Indicadores = () => {
   const [searchTerm, setSearchTerm] = useState('');
 
   const [isIndicadorModalOpen, setIsIndicadorModalOpen] = useState(false);
+  const [convertingLeadId, setConvertingLeadId] = useState<string | null>(null);
   const [editingMember, setEditingMember] = useState<TeamMember | null>(null);
   const [isSavingIndicador, setIsSavingIndicador] = useState(false);
   const [formName, setFormName] = useState('');
@@ -154,6 +156,19 @@ export const Indicadores = () => {
       await saveRankingFakeProfiles(next);
     } catch {
       toast.error('Erro ao salvar os perfis fictícios.');
+    }
+  };
+
+  const formatPtNumber = (value: number) =>
+    value.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+  const handleFakeCreditoChange = (value: string) => {
+    setFakeCredito(value);
+    const credit = Number(String(value || '').replace(/\./g, '').replace(',', '.'));
+    const rates = indicadorDefaultCommission?.indicadorRates;
+    if (Number.isFinite(credit) && credit > 0 && rates) {
+      const total = credit * ((rates.p1_10 * 10 + rates.p11_13 * 3) / 100) * 0.8;
+      setFakeComissao(formatPtNumber(total));
     }
   };
 
@@ -369,13 +384,14 @@ export const Indicadores = () => {
     return { r1: legacy, r2: legacy, r3: legacy };
   };
 
-  const openCreateModal = () => {
+  const openCreateModal = (prefill?: ProspectConversionInput) => {
     setEditingMember(null);
-    setFormName('');
-    setFormPhone('');
+    setConvertingLeadId(prefill?.leadId || null);
+    setFormName(prefill?.nome || '');
+    setFormPhone(prefill?.telefone || '');
     setFormBirthDate('');
     setFormCpf('');
-    setFormEmail('');
+    setFormEmail(prefill?.email || '');
     setFormResponsavelId('');
     { const r = ratesFromMember(null); setFormRate1(r.r1); setFormRate2(r.r2); }
     setIsIndicadorModalOpen(true);
@@ -417,6 +433,15 @@ export const Indicadores = () => {
           responsavelGestorId: formResponsavelId || undefined,
           indicadorRates: readFormRates(),
         });
+        if (convertingLeadId) {
+          const lead = crmLeads.find((item) => item.id === convertingLeadId);
+          if (lead) {
+            await updateCrmLead(convertingLeadId, {
+              data: { ...lead.data, convertidoIndicadorId: result.authUserId, email: formEmail.trim() || lead.data?.email },
+            });
+          }
+          setConvertingLeadId(null);
+        }
         setCredentialsModal({
           title: `Acesso de ${formName.trim()} criado!`,
           email: formEmail.trim(),
@@ -683,7 +708,7 @@ export const Indicadores = () => {
           </p>
         </div>
         <button
-          onClick={openCreateModal}
+          onClick={() => openCreateModal()}
           className="inline-flex items-center gap-2 rounded-xl bg-brand-600 px-5 py-3 text-sm font-black text-white shadow-lg shadow-brand-500/20 transition hover:bg-brand-700"
         >
           <Plus className="h-4 w-4" /> Novo Indicador
@@ -696,6 +721,12 @@ export const Indicadores = () => {
           className={`rounded-lg px-4 py-2 text-sm font-bold transition ${activeTab === 'gestao' ? 'bg-white text-brand-600 shadow-sm dark:bg-slate-700 dark:text-brand-400' : 'text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200'}`}
         >
           Indicadores e Indicações
+        </button>
+        <button
+          onClick={() => setActiveTab('prospeccao')}
+          className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-sm font-bold transition ${activeTab === 'prospeccao' ? 'bg-white text-brand-600 shadow-sm dark:bg-slate-700 dark:text-brand-400' : 'text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200'}`}
+        >
+          <UserPlus className="h-4 w-4" /> Prospecção
         </button>
         <button
           onClick={() => setActiveTab('crm')}
@@ -835,11 +866,11 @@ export const Indicadores = () => {
           </div>
           <div>
             <label className={labelClass} htmlFor="fake-credito">Crédito vendido (R$)</label>
-            <input id="fake-credito" inputMode="decimal" value={fakeCredito} onChange={(e) => setFakeCredito(e.target.value)} className={inputClass} placeholder="Ex.: 450000" />
+            <input id="fake-credito" inputMode="decimal" value={fakeCredito} onChange={(e) => handleFakeCreditoChange(e.target.value)} onBlur={(e) => { const n = Number(e.target.value.replace(/\./g, '').replace(',', '.')); if (Number.isFinite(n) && n > 0) setFakeCredito(formatPtNumber(n)); }} className={inputClass} placeholder="Ex.: 450.000,00" />
           </div>
           <div>
             <label className={labelClass} htmlFor="fake-comissao">Comissão gerada (R$)</label>
-            <input id="fake-comissao" inputMode="decimal" value={fakeComissao} onChange={(e) => setFakeComissao(e.target.value)} className={inputClass} placeholder="Ex.: 3200" />
+            <input id="fake-comissao" inputMode="decimal" value={fakeComissao} onChange={(e) => setFakeComissao(e.target.value)} onBlur={(e) => { const n = Number(e.target.value.replace(/\./g, '').replace(',', '.')); if (Number.isFinite(n) && n > 0) setFakeComissao(formatPtNumber(n)); }} className={inputClass} placeholder="Calcula do crédito" />
           </div>
         </div>
         <div className="mt-3 flex gap-2">

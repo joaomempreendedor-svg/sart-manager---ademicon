@@ -406,20 +406,18 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         };
 
         const [
-          candidatesRes, materialsRes, cutoffRes, onboardingRes, templateVideosRes,
+          candidatesRes, materialsRes, cutoffRes,
           dailyChecklistsRes, dailyChecklistItemRes, dailyChecklistAssignmentsRes, dailyChecklistCompletionsRes,
           supportMaterialsV2Res, supportMaterialAssignmentsV2Res,
           gestorTasksRes, gestorTaskCompletionsRes, financialEntriesRes,
           formCadastrosRes, formFilesRes, notificationsRes, teamProductionGoalsRes, teamMembersRes,
           processesRes, processAttachmentsRes, contratosRes, dailyMetricsConfigRes,
-          coldCallLeadsRes, coldCallLogsRes, coldCallConsultantsRes,
+          coldCallConsultantsRes,
           crmPipelinesRes, crmStagesRes, crmFieldsRes, crmLeadsRes
         ] = await Promise.all([
           safeFetch('candidates', { select: 'id, data, created_at, last_updated_at', filters: { user_id: effectiveGestorId } }),
           safeFetch('support_materials', { select: 'id, data', filters: { user_id: effectiveGestorId } }),
           safeFetch('cutoff_periods', { select: 'id, data', filters: { user_id: effectiveGestorId } }),
-          safeFetch('onboarding_sessions', { select: '*, videos:onboarding_videos(*)' }),
-          safeFetch('onboarding_video_templates', { orderBy: 'order', ascending: true }),
           safeFetch('daily_checklists', { filters: { user_id: effectiveGestorId } }),
           safeFetch('daily_checklist_items'),
           safeFetch('daily_checklist_assignments'),
@@ -440,8 +438,6 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           safeFetch('process_attachments'),
           safeFetch('contratos', { orderBy: 'created_at', ascending: false }),
           safeFetch('daily_metrics_config', { orderBy: 'order_index' }),
-          safeFetch('cold_call_leads'),
-          safeFetch('cold_call_logs', { orderBy: 'created_at', ascending: false }),
           safeFetch('cold_call_consultants', { orderBy: 'name', ascending: true }),
           safeFetch('crm_pipelines', { filters: { user_id: effectiveGestorId } }),
           safeFetch('crm_stages', { filters: { user_id: effectiveGestorId }, orderBy: 'order_index' }),
@@ -473,8 +469,6 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
         if (!materialsRes.error) setSupportMaterials(materialsRes.data?.map(item => ({ ...(item.data as SupportMaterial), db_id: item.id })) || []);
         if (!cutoffRes.error) setCutoffPeriods(cutoffRes.data?.map(item => ({ ...(item.data as CutoffPeriod), db_id: item.id })) || []);
-        if (!onboardingRes.error) setOnboardingSessions((onboardingRes.data as any[])?.map(s => ({...s, videos: s.videos.sort((a:any,b:any) => a.order - b.order)})) || []);
-        if (!templateVideosRes.error) setOnboardingTemplateVideos(templateVideosRes.data || []);
         if (!dailyChecklistsRes.error) setDailyChecklists(dailyChecklistsRes.data || []);
         if (!dailyChecklistItemRes.error) setDailyChecklistItem(dailyChecklistItemRes.data || []);
         if (!dailyChecklistAssignmentsRes.error) setDailyChecklistAssignments(dailyChecklistAssignmentsRes.data || []);
@@ -509,8 +503,6 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
         if (!contratosRes.error) setContratos(contratosRes.data || []);
         if (!dailyMetricsConfigRes.error) setDailyMetricsConfig(dailyMetricsConfigRes.data || []);
-        if (!coldCallLeadsRes.error) setColdCallLeads((coldCallLeadsRes.data || []) as ColdCallLead[]);
-        if (!coldCallLogsRes.error) setColdCallLogs((coldCallLogsRes.data || []) as ColdCallLog[]);
         if (!coldCallConsultantsRes.error) setColdCallConsultants((coldCallConsultantsRes.data || []) as ColdCallConsultant[]);
 
         // CRM (pipelines/etapas/campos/leads): sem isto o estado voltava vazio
@@ -521,6 +513,27 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         if (!crmLeadsRes.error) setCrmLeads((crmLeadsRes.data || []) as any);
 
         await Promise.all([configPromise, commissionsPromise]);
+
+        // Carregamento adiado em segundo plano: tabelas grandes que não são
+        // necessárias para abrir o app (Cold Call tem 18 mil+ linhas e era o
+        // maior custo do login). As telas dessas áreas recebem os dados
+        // assim que chegam, sem bloquear a abertura.
+        void (async () => {
+          try {
+            const [onboardingRes, templateVideosRes, coldCallLeadsRes, coldCallLogsRes] = await Promise.all([
+              safeFetch('onboarding_sessions', { select: '*, videos:onboarding_videos(*)' }),
+              safeFetch('onboarding_video_templates', { orderBy: 'order', ascending: true }),
+              safeFetch('cold_call_leads'),
+              safeFetch('cold_call_logs', { orderBy: 'created_at', ascending: false }),
+            ]);
+            if (!onboardingRes.error) setOnboardingSessions((onboardingRes.data as any[])?.map(s => ({ ...s, videos: [...(s.videos || [])].sort((a: any, b: any) => a.order - b.order) })) || []);
+            if (!templateVideosRes.error) setOnboardingTemplateVideos(templateVideosRes.data || []);
+            if (!coldCallLeadsRes.error) setColdCallLeads((coldCallLeadsRes.data || []) as ColdCallLead[]);
+            if (!coldCallLogsRes.error) setColdCallLogs((coldCallLogsRes.data || []) as ColdCallLog[]);
+          } catch (deferredError) {
+            console.warn('[AppContext] Erro no carregamento adiado (Cold Call/Onboarding):', deferredError);
+          }
+        })();
       } catch (error: any) {
         console.error(`Erro crítico ao carregar dados: ${error.message}`);
         resetLocalState();

@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, ReactNode, useMemo, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, ReactNode, useMemo, useCallback, useRef } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { Session } from '@supabase/supabase-js';
 import { User } from '@/types';
@@ -22,24 +22,27 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const [user, setUser] = useState<User | null>(null);
   const [session, setSession] = useState<Session | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const processedUserIdRef = useRef<string | null>(null);
 
   const fetchUserProfile = useCallback(async (session: Session): Promise<User | null> => {
     try {
-      const { data: profile, error: profileError } = await supabase
-        .from('profiles')
-        .select('first_name, last_name, role, login, needs_password_change') // Adicionado login e needs_password_change
-        .eq('id', session.user.id)
-        .maybeSingle();
-
+      // Perfil e membro em paralelo (eram 2 viagens sequenciais no login).
+      const [profileResult, memberResult] = await Promise.all([
+        supabase
+          .from('profiles')
+          .select('first_name, last_name, role, login, needs_password_change')
+          .eq('id', session.user.id)
+          .maybeSingle(),
+        supabase
+          .from('team_members')
+          .select('data')
+          .eq('data->>authUserId', session.user.id)
+          .limit(1)
+          .maybeSingle(),
+      ]);
+      const { data: profile, error: profileError } = profileResult;
       if (profileError) throw profileError;
-
-      // Busca o membro pelo auth id, com fallback para registros legados que usavam data.id.
-      const { data: memberByAuthId, error: teamMemberError } = await supabase
-        .from('team_members')
-        .select('data')
-        .eq('data->>authUserId', session.user.id)
-        .limit(1)
-        .maybeSingle();
+      const { data: memberByAuthId, error: teamMemberError } = memberResult;
 
       const { data: legacyMember } = memberByAuthId
         ? { data: null }
@@ -106,10 +109,18 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       if (!isMounted) return;
 
       if (currentSession) {
+        // Dedupe: getSession + listener disparam para a mesma sessão; busca o perfil uma vez só.
+        if (processedUserIdRef.current === currentSession.user.id) {
+          setSession(currentSession);
+          setIsLoading(false);
+          return;
+        }
+        processedUserIdRef.current = currentSession.user.id;
         const userProfile = await fetchUserProfile(currentSession);
         setUser(userProfile);
         setSession(currentSession);
       } else {
+        processedUserIdRef.current = null;
         setUser(null);
         setSession(null);
       }
