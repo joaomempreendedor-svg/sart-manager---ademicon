@@ -79,7 +79,7 @@ serve(async (req) => {
             last_name: lastName,
             login: consultantLogin,
             role: userRole,
-            needs_password_change: true, // Força a troca de senha após reset
+            needs_password_change: userRole !== 'INDICADOR', // Força a troca de senha após reset
           },
         }
       );
@@ -114,7 +114,7 @@ serve(async (req) => {
           last_name: lastName,
           login: consultantLogin,
           role: createRole,
-          needs_password_change: true, // Força a troca de senha no primeiro login
+          needs_password_change: userRole !== 'INDICADOR', // Força a troca de senha no primeiro login
         },
       });
 
@@ -133,7 +133,7 @@ serve(async (req) => {
               last_name: lastName,
               login: consultantLogin,
               role: userRole,
-              needs_password_change: true,
+              needs_password_change: userRole !== 'INDICADOR',
             },
           });
           if (!racedUpdateError) {
@@ -174,7 +174,7 @@ serve(async (req) => {
         role: userRole,
         is_active: true,
         login: consultantLogin,
-        needs_password_change: true,
+        needs_password_change: userRole !== 'INDICADOR',
       });
     if (profileUpsertError) {
       console.error(`[create-or-link-consultant] Erro ao atualizar perfil em public.profiles: ${profileUpsertError.message}`, { profileUpsertError });

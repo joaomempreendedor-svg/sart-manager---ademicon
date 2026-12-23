@@ -27,8 +27,9 @@ export const ProtectedLayout: React.FC<ProtectedLayoutProps> = ({ allowedRoles }
     return <Navigate to="/login" state={{ from: location }} replace />;
   }
 
-  // Verifica a necessidade de troca de senha
-  if (user.needs_password_change && location.pathname !== '/profile') {
+  // Verifica a necessidade de troca de senha (indicador NÃO é obrigado a trocar:
+  // ele fica com a senha criada no cadastro e entra direto no painel dele)
+  if (user.needs_password_change && user.role !== 'INDICADOR' && location.pathname !== '/profile') {
     return <Navigate to="/profile" replace />;
   }
 

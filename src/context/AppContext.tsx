@@ -1469,11 +1469,12 @@ const updateProcess = useCallback(async (id: string, updates: Partial<Process>, 
     const authUserId = edgeData.authUserId as string;
     if (!authUserId) throw new Error('Não foi possível criar o acesso do indicador.');
 
-    // Best-effort: força a troca de senha no 1º acesso. A troca do role do
-    // perfil para INDICADOR pode ser rejeitada pela constraint antiga —
-    // se falhar, o papel vale pelo cadastro em team_members (ver AuthContext).
+    // Indicador NÃO troca a senha no 1º acesso: fica com a senha criada.
+    // (A troca do role do perfil para INDICADOR pode ser rejeitada pela
+    // constraint antiga — se falhar, o papel vale pelo cadastro em
+    // team_members, ver AuthContext.)
     try {
-      await supabase.from('profiles').update({ needs_password_change: true }).eq('id', authUserId);
+      await supabase.from('profiles').update({ needs_password_change: false }).eq('id', authUserId);
       await supabase.from('profiles').update({ role: 'INDICADOR' }).eq('id', authUserId);
     } catch { /* ignorado: papel INDICADOR vem do team_members */ }
 
