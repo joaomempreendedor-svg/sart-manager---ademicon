@@ -225,22 +225,38 @@ export const IndicadorDashboard = () => {
 
   return (
     <div className="mx-auto w-full max-w-6xl p-4 sm:p-8">
-      <div className="mb-6">
-        <h1 className="text-2xl font-black text-gray-900 dark:text-white sm:text-3xl">
-          Olá, {user?.name?.split(' ')[0] || 'indicador'}! Seja bem-vindo ao Programa de Indicadores.
-        </h1>
-        <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-          Cadastre novas oportunidades e acompanhe suas comissões em tempo real.
-        </p>
-      </div>
+      <div className="relative mb-6 overflow-hidden rounded-3xl bg-gradient-to-r from-emerald-700 via-emerald-600 to-teal-600 px-6 py-7 text-white shadow-xl shadow-emerald-600/20 sm:px-8 sm:py-8">
+        <div className="absolute -right-12 -top-12 h-48 w-48 rounded-full bg-white/10" />
+        <div className="absolute -bottom-16 right-28 h-40 w-40 rounded-full bg-white/5" />
+        <div className="relative">
+          <h1 className="text-2xl font-black sm:text-3xl">
+            Olá, {user?.name?.split(' ')[0] || 'indicador'}! Seja bem-vindo ao Programa de Indicadores.
+          </h1>
+          <p className="mt-1 text-sm text-white/80">
+            Cadastre novas oportunidades e acompanhe suas comissões em tempo real.
+          </p>
 
-      <button
-        onClick={() => setIsModalOpen(true)}
-        className="mb-6 flex w-full items-center justify-center gap-2 rounded-2xl bg-brand-600 px-6 py-4 text-lg font-black text-white shadow-lg shadow-brand-500/25 transition hover:bg-brand-700 sm:w-auto sm:px-10"
-      >
-        <Plus className="h-6 w-6" />
-        ADICIONAR INDICAÇÃO
-      </button>
+          <div className="mt-6">
+            <p className="flex items-center gap-2 text-xs font-black uppercase tracking-widest text-white/85">
+              <DollarSign className="h-4 w-4" /> Total de Comissões Geradas
+            </p>
+            <p className="mt-1 text-4xl font-black leading-none sm:text-5xl">
+              {formatCurrency(totals.recebidas + totals.aReceber)}
+            </p>
+            <p className="mt-2 text-sm text-white/75">
+              {totals.vendas} {totals.vendas === 1 ? 'venda vinculada' : 'vendas vinculadas'} • Recebido {formatCurrency(totals.recebidas)} • A receber {formatCurrency(totals.aReceber)}
+            </p>
+          </div>
+
+          <button
+            onClick={() => setIsModalOpen(true)}
+            className="mt-6 flex w-full items-center justify-center gap-2 rounded-2xl bg-white px-8 py-4 text-lg font-black text-emerald-800 shadow-lg transition hover:bg-emerald-50 sm:w-auto"
+          >
+            <Plus className="h-6 w-6" />
+            ADICIONAR INDICAÇÃO
+          </button>
+        </div>
+      </div>
 
       <div className="mb-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div className="rounded-2xl border border-yellow-200 bg-yellow-50 p-5 dark:border-yellow-800/50 dark:bg-yellow-900/20">
