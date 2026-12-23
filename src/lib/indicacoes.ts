@@ -385,21 +385,21 @@ export interface IndicadorMonthAmount {
 export const getIndicadorMonthlyAmounts = (
   indicacoes: Indicacao[],
   commissions: Commission[],
+  member?: TeamMember | null,
+  defaultCommission?: { indicadorRates?: IndicadorRates; gestorRates?: IndicadorRates },
 ): { currentMonth: string; toReceiveThisMonth: number; byMonth: IndicadorMonthAmount[] } => {
-  const commissionsById = new Map(commissions.map((commission) => [String(commission.id), commission]));
   const now = new Date();
   const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
   const byMonthMap = new Map<string, IndicadorMonthAmount>();
 
   indicacoes.forEach((indicacao) => {
-    if (!indicacao.commissionId) return;
-    const base = commissionsById.get(String(indicacao.commissionId));
+    const base = findCommissionForIndicacao(indicacao, commissions);
     if (!base) return;
     const commission: Commission = {
       ...base,
       indicadorNome: base.indicadorNome || indicacao.indicadorNome,
-      indicadorRates: indicacao.indicadorRates ?? base.indicadorRates,
-      indicadorCoefficient: indicacao.coeficienteAplicado ?? base.indicadorCoefficient,
+      indicadorRates: getEffectiveIndicadorRates(base, indicacao, member, defaultCommission),
+      indicadorCoefficient: undefined,
     };
     Object.entries(commission.installmentDetails || {}).forEach(([num, info]) => {
       if (info.status === 'Cancelado' || !info.competenceMonth) return;

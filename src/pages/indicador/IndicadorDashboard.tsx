@@ -201,8 +201,9 @@ export const IndicadorDashboard = () => {
   };
 
   const monthlyAmounts = useMemo(
-    () => getIndicadorMonthlyAmounts(indicacoes, commissions),
-    [indicacoes, commissions],
+    () => getIndicadorMonthlyAmounts(indicacoes, commissions, myMember, indicadorDefaultCommission),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [indicacoes, commissions, myMember],
   );
   const upcomingMonths = monthlyAmounts.byMonth.filter((row) => row.month >= monthlyAmounts.currentMonth && row.pendingTotal > 0).slice(0, 6);
   const formatMonthLabel = (month: string) => {
