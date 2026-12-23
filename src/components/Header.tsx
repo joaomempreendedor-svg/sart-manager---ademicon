@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from 'react';
-import { Menu, X } from 'lucide-react';
+import { Menu, TrendingUp, X } from 'lucide-react';
 import { NotificationBell } from '@/components/NotificationBell';
 import { NotificationCenter } from '@/components/NotificationCenter';
 import { useApp } from '@/context/AppContext'; // Importar useApp para notificações
@@ -30,6 +30,17 @@ export const Header: React.FC<HeaderProps> = ({ isSidebarOpen, toggleSidebar, us
       <button onClick={toggleSidebar} className="text-gray-600 dark:text-gray-300">
         {isSidebarOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
       </button>
+      {user?.role === 'INDICADOR' && (
+        <div className="mx-auto flex items-center gap-2">
+          <div className="rounded-lg bg-brand-500 p-1.5 text-white shadow-sm">
+            <TrendingUp className="h-4 w-4" strokeWidth={3} />
+          </div>
+          <div className="flex flex-col leading-none">
+            <span className="text-[10px] font-bold uppercase tracking-widest text-gray-900 dark:text-white">Equipe</span>
+            <span className="-mt-0.5 text-lg font-black tracking-tighter text-brand-500">SART</span>
+          </div>
+        </div>
+      )}
       {/* Renderizar sino de notificações apenas para Gestores/Admins/Secretaria */}
       {(user?.role === 'GESTOR' || user?.role === 'ADMIN' || user?.role === 'SECRETARIA') && (
         <div className="flex items-center space-x-4">

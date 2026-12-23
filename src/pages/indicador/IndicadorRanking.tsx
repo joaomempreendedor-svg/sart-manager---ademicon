@@ -11,6 +11,12 @@ const formatCurrency = (value: number) =>
 
 const medalFor = (position: number) => (position === 1 ? '🥇' : position === 2 ? '🥈' : position === 3 ? '🥉' : `${position}º`);
 
+/** Crédito vendido abreviado p/ caber no celular: 100 mil, 1,5 mi... */
+const formatCompactCurrency = (value: number) =>
+  new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', notation: 'compact', maximumFractionDigits: 1 }).format(
+    Number.isFinite(value) ? value : 0,
+  );
+
 const podiumStyles = [
   { ring: 'border-yellow-300 bg-gradient-to-b from-yellow-50 to-amber-100 dark:from-yellow-900/30 dark:to-amber-900/20', medal: '🥇', height: 'pb-8 pt-6 sm:pb-10 sm:pt-8' },
   { ring: 'border-gray-300 bg-gradient-to-b from-gray-50 to-slate-100 dark:from-slate-800 dark:to-slate-700/60', medal: '🥈', height: 'pb-5 pt-4 sm:pb-6 sm:pt-5' },
@@ -165,7 +171,7 @@ export const IndicadorRanking = () => {
                         <p className="text-[10px] font-bold uppercase text-gray-400">Vendas</p>
                       </div>
                       <div className="rounded-xl bg-white px-2 py-2 dark:bg-slate-800">
-                        <p className="break-all text-base font-black text-gray-900 dark:text-white">{formatCurrency(row.volume)}</p>
+                        <p className="break-all text-base font-black text-gray-900 dark:text-white">{formatCompactCurrency(row.volume)}</p>
                         <p className="text-[10px] font-bold uppercase text-gray-400">Crédito vendido</p>
                       </div>
                     </div>
@@ -198,7 +204,7 @@ export const IndicadorRanking = () => {
                         </td>
                         <td className="px-4 py-3 text-right text-gray-600 dark:text-gray-300">{row.indicacoes}</td>
                         <td className="px-4 py-3 text-right font-bold text-gray-900 dark:text-white">{row.vendas}</td>
-                        <td className="px-4 py-3 text-right text-gray-600 dark:text-gray-300">{formatCurrency(row.volume)}</td>
+                        <td className="px-4 py-3 text-right text-gray-600 dark:text-gray-300">{formatCompactCurrency(row.volume)}</td>
                         <td className="px-4 py-3 text-right">
                           <span className="font-black text-emerald-700 dark:text-emerald-300">{formatCurrency(row.comissaoGerada)}</span>
                           <div className="ml-auto mt-1 h-1.5 w-28 rounded-full bg-gray-100 dark:bg-slate-700">

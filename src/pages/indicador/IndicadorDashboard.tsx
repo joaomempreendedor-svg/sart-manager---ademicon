@@ -15,6 +15,7 @@ import {
   Plus,
   ShieldCheck,
   TrendingUp,
+  Trophy,
   UserPlus,
   X,
 } from 'lucide-react';
@@ -36,7 +37,6 @@ import {
   resolveMemberName,
 } from '@/lib/indicacoes';
 import { Indicacao } from '@/types';
-import { IndicadorRanking } from '@/pages/indicador/IndicadorRanking';
 
 const formatCurrency = (value: number) =>
   (Number.isFinite(value) ? value : 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -68,15 +68,6 @@ export const IndicadorDashboard = () => {
   const [indicacoes, setIndicacoes] = useState<Indicacao[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [viewMode, setViewMode] = useState<'painel' | 'ranking'>('painel');
-
-  useEffect(() => {
-    if (isModalOpen) return;
-    const timer = setTimeout(() => {
-      setViewMode((prev) => (prev === 'painel' ? 'ranking' : 'painel'));
-    }, 10000);
-    return () => clearTimeout(timer);
-  }, [viewMode, isModalOpen]);
   const [isSaving, setIsSaving] = useState(false);
 
   const [nomeIndicado, setNomeIndicado] = useState('');
@@ -235,26 +226,17 @@ export const IndicadorDashboard = () => {
 
   return (
     <div className="mx-auto w-full max-w-6xl p-4 sm:p-8">
-      <div className="mb-3 flex items-center justify-end gap-1 rounded-full bg-gray-100 p-1 dark:bg-slate-800 sm:w-fit sm:rounded-xl">
+      <div className="mb-3 flex justify-end">
         <button
-          onClick={() => setViewMode('painel')}
-          className={`flex-1 rounded-full px-4 py-1.5 text-xs font-black uppercase tracking-wide transition sm:flex-none ${viewMode === 'painel' ? 'bg-white text-emerald-700 shadow-sm dark:bg-slate-700 dark:text-emerald-300' : 'text-gray-400 hover:text-gray-600 dark:hover:text-gray-300'}`}
+          onClick={() => navigate('/indicador/ranking')}
+          className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3.5 py-1.5 text-xs font-black text-emerald-700 shadow-sm transition hover:bg-emerald-100 dark:border-emerald-800/60 dark:bg-emerald-900/20 dark:text-emerald-300"
         >
-          Painel
-        </button>
-        <button
-          onClick={() => setViewMode('ranking')}
-          className={`flex-1 rounded-full px-4 py-1.5 text-xs font-black uppercase tracking-wide transition sm:flex-none ${viewMode === 'ranking' ? 'bg-white text-emerald-700 shadow-sm dark:bg-slate-700 dark:text-emerald-300' : 'text-gray-400 hover:text-gray-600 dark:hover:text-gray-300'}`}
-        >
-          Ranking
+          <Trophy className="h-3.5 w-3.5" />
+          Veja o ranking
+          <ArrowRight className="h-3.5 w-3.5" />
         </button>
       </div>
 
-      {viewMode === 'ranking' ? (
-        <div className="-mx-4 -my-4 sm:-mx-8 sm:-my-8">
-          <IndicadorRanking />
-        </div>
-      ) : (
       <>
       <div className="relative mb-6 overflow-hidden rounded-3xl bg-gradient-to-r from-emerald-700 via-emerald-600 to-teal-600 px-6 py-7 text-white shadow-xl shadow-emerald-600/20 sm:px-8 sm:py-8">
         <div className="absolute -right-12 -top-12 h-48 w-48 rounded-full bg-white/10" />
@@ -398,7 +380,6 @@ export const IndicadorDashboard = () => {
       </div>
 
       </>
-      )}
 
       {isModalOpen && (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-3 sm:items-center sm:p-4" onClick={() => setIsModalOpen(false)}>
