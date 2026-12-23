@@ -1145,8 +1145,10 @@ export const Indicadores = () => {
       </div>
 
       </>
+      ) : activeTab === 'crm' ? (
+        <IndicadoresCrm indicacoes={indicacoes} onReloadIndicacoes={loadIndicacoes} onLinkSale={openLinkModal} onUnlinkSale={(indicacao) => void handleUnlink(indicacao)} />
       ) : (
-        <IndicadoresCrm indicacoes={indicacoes} onReloadIndicacoes={loadIndicacoes} onLinkSale={openLinkModal} />
+        <IndicadoresProspeccao onConvertProspect={(prospect) => openCreateModal(prospect)} />
       )}
 
       {isIndicadorModalOpen && (
