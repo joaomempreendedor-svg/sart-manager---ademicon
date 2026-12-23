@@ -430,6 +430,122 @@ export const getIndicadorMonthlyAmounts = (
   };
 };
 
+export interface RankingFakeProfile {
+  id: string;
+  nome: string;
+  indicacoes: number;
+  vendas: number;
+  creditoVendido: number;
+  comissaoGerada: number;
+}
+
+const sanitizeFakeProfiles = (value: unknown): RankingFakeProfile[] => {
+  if (!Array.isArray(value)) return [];
+  const num = (v: unknown) => {
+    const parsed = Number(v);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+  };
+  return value
+    .filter((item) => item && typeof item === 'object' && String((item as any).nome || '').trim())
+    .map((item: any) => ({
+      id: String(item.id || crypto.randomUUID()),
+      nome: String(item.nome).trim(),
+      indicacoes: Math.round(num(item.indicacoes)),
+      vendas: Math.round(num(item.vendas)),
+      creditoVendido: num(item.creditoVendido),
+      comissaoGerada: num(item.comissaoGerada),
+    }));
+};
+
+/** Perfis fictícios + comissão padrão gravados na configuração do programa (app_config). */
+export const fetchIndicadoresConfig = async (): Promise<{
+  fakeProfiles: RankingFakeProfile[];
+  defaultCommission?: { indicadorRates?: IndicadorRates; gestorRates?: IndicadorRates };
+}> => {
+  const { data, error } = await supabase
+    .from('app_config')
+    .select('data')
+    .eq('user_id', GESTOR_USER_ID)
+    .maybeSingle();
+  if (error || !data?.data) return { fakeProfiles: [] };
+  const configData = data.data as any;
+  return {
+    fakeProfiles: sanitizeFakeProfiles(configData.indicadorRankingFakeProfiles),
+    defaultCommission: configData.indicadorDefaultCommission,
+  };
+};
+
+export const saveRankingFakeProfiles = async (profiles: RankingFakeProfile[]): Promise<void> => {
+  const { data: current, error: fetchError } = await supabase
+    .from('app_config')
+    .select('data')
+    .eq('user_id', GESTOR_USER_ID)
+    .maybeSingle();
+  if (fetchError) throw fetchError;
+  const merged = { ...((current?.data as any) || {}), indicadorRankingFakeProfiles: sanitizeFakeProfiles(profiles) };
+  const { error } = await supabase
+    .from('app_config')
+    .upsert({ user_id: GESTOR_USER_ID, data: merged }, { onConflict: 'user_id' });
+  if (error) throw error;
+};
+
+export interface RankingGeralRow {
+  id: string;
+  nome: string;
+  indicacoes: number;
+  vendas: number;
+  volume: number;
+  comissaoGerada: number;
+  isFake?: boolean;
+}
+
+/**
+ * Ranking geral (sem mês): indicadores reais + fictícios configurados,
+ * ordenado pela comissão gerada (líquida, até a 13ª parcela).
+ */
+export const buildRankingGeral = (params: {
+  indicadores: TeamMember[];
+  indicacoes: Indicacao[];
+  commissions: Commission[];
+  fakeProfiles?: RankingFakeProfile[];
+  defaultCommission?: { indicadorRates?: IndicadorRates; gestorRates?: IndicadorRates };
+  memberByAuthId?: Map<string, TeamMember>;
+}): RankingGeralRow[] => {
+  const base = buildIndicadorRanking(params.indicadores, params.indicacoes, params.commissions, 'all');
+  const commissionsById = new Map(params.commissions.map((commission) => [String(commission.id), commission]));
+
+  const rows: RankingGeralRow[] = base.map((row) => {
+    const member = params.memberByAuthId?.get(row.indicadorId) || params.indicadores.find((item) => (item.authUserId || item.id) === row.indicadorId);
+    let comissaoGerada = 0;
+    params.indicacoes
+      .filter((indicacao) => indicacao.indicadorId === row.indicadorId && indicacao.commissionId)
+      .forEach((indicacao) => {
+        const commission = commissionsById.get(String(indicacao.commissionId))
+          || params.commissions.find((c) => c.indicacaoId && String(c.indicacaoId) === String(indicacao.id));
+        if (!commission) return;
+        const rates = getEffectiveIndicadorRates(commission, indicacao, member, params.defaultCommission);
+        comissaoGerada += getIndicadorCommissionTotals(commission, { rates }, { until13: true }).total;
+      });
+    return { id: row.indicadorId, nome: row.nome, indicacoes: row.indicacoes, vendas: row.vendas, volume: row.volume, comissaoGerada, isFake: false };
+  });
+
+  (params.fakeProfiles || []).forEach((fake) => {
+    rows.push({
+      id: `fake-${fake.id}`,
+      nome: fake.nome,
+      indicacoes: fake.indicacoes,
+      vendas: fake.vendas,
+      volume: fake.creditoVendido,
+      comissaoGerada: fake.comissaoGerada,
+      isFake: true,
+    });
+  });
+
+  return rows.sort((a, b) =>
+    b.comissaoGerada - a.comissaoGerada || b.vendas - a.vendas || b.volume - a.volume || b.indicacoes - a.indicacoes || a.nome.localeCompare(b.nome),
+  );
+};
+
 export const normalizePhoneDigits = (value: string) => String(value || '').replace(/\D/g, '');
 
 /** Taxas padrão do consultor nas faixas (%), mesmas frações do cálculo atual de comissões. */

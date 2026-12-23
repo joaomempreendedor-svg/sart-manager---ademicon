@@ -29,7 +29,9 @@ import { useAuth } from '@/context/AuthContext';
 import { formatCpf, generateRandomPassword } from '@/utils/authUtils';
 import { hasRole } from '@/lib/teamMember';
 import {
-  buildIndicadorRanking,
+  buildRankingGeral,
+  fetchIndicadoresConfig,
+  saveRankingFakeProfiles,
   formatIndicadorRates,
   deriveIndicacaoStatus,
   fetchIndicacoes,
@@ -46,6 +48,7 @@ import {
   undoIndicadorSaleCondition,
   createIndicacoesPipelineWithDefaults,
   getIndicacoesPipeline,
+  RankingFakeProfile,
 } from '@/lib/indicacoes';
 import { IndicadoresCrm } from '@/pages/gestor/IndicadoresCrm';
 import StageModal from '@/components/crm/StageModal';
@@ -116,6 +119,13 @@ export const Indicadores = () => {
   const [linkGestor3, setLinkGestor3] = useState('');
   const [linkMode, setLinkMode] = useState<'existente' | 'crm'>('crm');
   const [isStageModalOpen, setIsStageModalOpen] = useState(false);
+  const [fakeProfiles, setFakeProfiles] = useState<RankingFakeProfile[]>([]);
+  const [fakeNome, setFakeNome] = useState('');
+  const [fakeIndicacoes, setFakeIndicacoes] = useState('');
+  const [fakeVendas, setFakeVendas] = useState('');
+  const [fakeCredito, setFakeCredito] = useState('');
+  const [fakeComissao, setFakeComissao] = useState('');
+  const [editingFakeId, setEditingFakeId] = useState<string | null>(null);
   const [editingStage, setEditingStage] = useState<CrmStage | null>(null);
   const [crmCliente, setCrmCliente] = useState('');
   const [crmCredito, setCrmCredito] = useState('');
@@ -130,10 +140,48 @@ export const Indicadores = () => {
   const loadIndicacoes = async () => {
     setIsLoading(true);
     try {
-      setIndicacoes(await fetchIndicacoes());
+      const [allIndicacoes, config] = await Promise.all([fetchIndicacoes(), fetchIndicadoresConfig()]);
+      setIndicacoes(allIndicacoes);
+      setFakeProfiles(config.fakeProfiles);
     } finally {
       setIsLoading(false);
     }
+  };
+
+  const persistFakeProfiles = async (next: RankingFakeProfile[]) => {
+    setFakeProfiles(next);
+    try {
+      await saveRankingFakeProfiles(next);
+    } catch {
+      toast.error('Erro ao salvar os perfis fictícios.');
+    }
+  };
+
+  const handleSaveFakeProfile = () => {
+    const nome = fakeNome.trim();
+    if (!nome) {
+      toast.error('Informe o nome do perfil fictício.');
+      return;
+    }
+    const parsed = (value: string) => {
+      const n = Number(String(value || '').replace(/\./g, '').replace(',', '.'));
+      return Number.isFinite(n) && n > 0 ? n : 0;
+    };
+    const profile: RankingFakeProfile = {
+      id: editingFakeId || crypto.randomUUID(),
+      nome,
+      indicacoes: Math.round(parsed(fakeIndicacoes)),
+      vendas: Math.round(parsed(fakeVendas)),
+      creditoVendido: parsed(fakeCredito),
+      comissaoGerada: parsed(fakeComissao),
+    };
+    const next = editingFakeId
+      ? fakeProfiles.map((item) => (item.id === editingFakeId ? profile : item))
+      : [...fakeProfiles, profile];
+    void persistFakeProfiles(next);
+    setFakeNome(''); setFakeIndicacoes(''); setFakeVendas(''); setFakeCredito(''); setFakeComissao('');
+    setEditingFakeId(null);
+    toast.success(editingFakeId ? 'Perfil fictício atualizado!' : 'Perfil fictício adicionado ao ranking!');
   };
 
   useEffect(() => {
@@ -252,9 +300,9 @@ export const Indicadores = () => {
     });
   }, [indicacoes, searchTerm, responsavelFilter, memberByAuthId]);
 
-  const rankingAtual = useMemo(
-    () => buildIndicadorRanking(indicadores, indicacoes, commissions, 'current'),
-    [indicadores, indicacoes, commissions],
+  const rankingGeral = useMemo(
+    () => buildRankingGeral({ indicadores, indicacoes, commissions, fakeProfiles, defaultCommission: indicadorDefaultCommission }),
+    [indicadores, indicacoes, commissions, fakeProfiles, indicadorDefaultCommission],
   );
 
   const indPipeline = useMemo(() => getIndicacoesPipeline(crmPipelines, crmStages), [crmPipelines, crmStages]);
@@ -763,6 +811,87 @@ export const Indicadores = () => {
         )}
       </div>
 
+      <div className="mb-6 rounded-2xl border border-amber-200 bg-amber-50 p-5 dark:border-amber-800/50 dark:bg-amber-900/10">
+        <div className="mb-1 flex items-center gap-2">
+          <Trophy className="h-5 w-5 text-amber-600" />
+          <h2 className="font-bold text-gray-900 dark:text-white">Ranking — perfis fictícios</h2>
+        </div>
+        <p className="mb-4 text-xs text-gray-500 dark:text-gray-400">
+          Nomes e números fictícios que aparecem no ranking dos indicadores para movimentar a competição.
+          Eles não têm login, não recebem nada e não afetam vendas/comissões reais.
+        </p>
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-6">
+          <div className="col-span-2">
+            <label className={labelClass} htmlFor="fake-nome">Nome do perfil</label>
+            <input id="fake-nome" value={fakeNome} onChange={(e) => setFakeNome(e.target.value)} className={inputClass} placeholder="Ex.: Carlos Mendes" />
+          </div>
+          <div>
+            <label className={labelClass} htmlFor="fake-ind">Indicações</label>
+            <input id="fake-ind" inputMode="numeric" value={fakeIndicacoes} onChange={(e) => setFakeIndicacoes(e.target.value)} className={inputClass} placeholder="Ex.: 25" />
+          </div>
+          <div>
+            <label className={labelClass} htmlFor="fake-vendas">Vendas</label>
+            <input id="fake-vendas" inputMode="numeric" value={fakeVendas} onChange={(e) => setFakeVendas(e.target.value)} className={inputClass} placeholder="Ex.: 4" />
+          </div>
+          <div>
+            <label className={labelClass} htmlFor="fake-credito">Crédito vendido (R$)</label>
+            <input id="fake-credito" inputMode="decimal" value={fakeCredito} onChange={(e) => setFakeCredito(e.target.value)} className={inputClass} placeholder="Ex.: 450000" />
+          </div>
+          <div>
+            <label className={labelClass} htmlFor="fake-comissao">Comissão gerada (R$)</label>
+            <input id="fake-comissao" inputMode="decimal" value={fakeComissao} onChange={(e) => setFakeComissao(e.target.value)} className={inputClass} placeholder="Ex.: 3200" />
+          </div>
+        </div>
+        <div className="mt-3 flex gap-2">
+          <button onClick={handleSaveFakeProfile} className="inline-flex items-center gap-2 rounded-xl bg-amber-500 px-4 py-2 text-sm font-black text-white transition hover:bg-amber-600">
+            <Plus className="h-4 w-4" /> {editingFakeId ? 'Salvar alteração' : 'Adicionar ao ranking'}
+          </button>
+          {editingFakeId && (
+            <button
+              onClick={() => { setEditingFakeId(null); setFakeNome(''); setFakeIndicacoes(''); setFakeVendas(''); setFakeCredito(''); setFakeComissao(''); }}
+              className="rounded-xl border border-gray-300 bg-white px-4 py-2 text-sm font-bold text-gray-700 dark:border-slate-600 dark:bg-slate-800 dark:text-gray-200"
+            >
+              Cancelar edição
+            </button>
+          )}
+        </div>
+        {fakeProfiles.length > 0 && (
+          <ul className="mt-4 divide-y divide-amber-100 rounded-xl border border-amber-200 bg-white dark:divide-slate-700 dark:border-slate-700 dark:bg-slate-800">
+            {fakeProfiles.map((profile) => (
+              <li key={profile.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-sm">
+                <span className="font-bold text-gray-900 dark:text-white">{profile.nome}</span>
+                <span className="text-xs text-gray-500 dark:text-gray-400">
+                  {profile.indicacoes} ind. • {profile.vendas} vendas • {formatCurrency(profile.creditoVendido)} • comissão {formatCurrency(profile.comissaoGerada)}
+                </span>
+                <span className="flex gap-1">
+                  <button
+                    onClick={() => {
+                      setEditingFakeId(profile.id);
+                      setFakeNome(profile.nome);
+                      setFakeIndicacoes(String(profile.indicacoes));
+                      setFakeVendas(String(profile.vendas));
+                      setFakeCredito(String(profile.creditoVendido));
+                      setFakeComissao(String(profile.comissaoGerada));
+                    }}
+                    title="Editar perfil fictício"
+                    className="rounded-lg p-1.5 text-gray-400 transition hover:bg-blue-50 hover:text-blue-600 dark:hover:bg-slate-700"
+                  >
+                    <Pencil className="h-4 w-4" />
+                  </button>
+                  <button
+                    onClick={() => void persistFakeProfiles(fakeProfiles.filter((item) => item.id !== profile.id))}
+                    title="Remover do ranking"
+                    className="rounded-lg p-1.5 text-gray-400 transition hover:bg-red-50 hover:text-red-600 dark:hover:bg-slate-700"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
       <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
         {reportCards.map((card) => (
           <div key={card.label} className="rounded-2xl border border-gray-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-800">
@@ -975,7 +1104,7 @@ export const Indicadores = () => {
       <div className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-800">
         <div className="flex items-center gap-2 border-b border-gray-100 px-5 py-4 dark:border-slate-700">
           <Trophy className="h-5 w-5 text-amber-500" />
-          <h2 className="font-bold text-gray-900 dark:text-white">Ranking do mês atual</h2>
+          <h2 className="font-bold text-gray-900 dark:text-white">Ranking geral</h2>
         </div>
         <div className="overflow-x-auto">
           <table className="min-w-full text-sm">
@@ -986,21 +1115,26 @@ export const Indicadores = () => {
                 <th className="px-4 py-3 text-right">Indicações</th>
                 <th className="px-4 py-3 text-right">Vendas</th>
                 <th className="px-4 py-3 text-right">Crédito vendido</th>
+                <th className="px-4 py-3 text-right">Comissão gerada</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100 dark:divide-slate-700">
-              {rankingAtual.map((row, index) => (
-                <tr key={row.indicadorId}>
+              {rankingGeral.map((row, index) => (
+                <tr key={row.id}>
                   <td className="px-4 py-3 font-bold text-gray-900 dark:text-white">{index + 1}º</td>
-                  <td className="px-4 py-3 font-bold text-gray-900 dark:text-white">{row.nome}</td>
+                  <td className="px-4 py-3 font-bold text-gray-900 dark:text-white">
+                    {row.nome}
+                    {row.isFake && <span className="ml-2 rounded-full bg-gray-100 px-2 py-0.5 text-[10px] font-bold text-gray-500 dark:bg-slate-700 dark:text-gray-300">Fictício</span>}
+                  </td>
                   <td className="px-4 py-3 text-right text-gray-600 dark:text-gray-300">{row.indicacoes}</td>
                   <td className="px-4 py-3 text-right font-bold text-gray-900 dark:text-white">{row.vendas}</td>
                   <td className="px-4 py-3 text-right text-gray-600 dark:text-gray-300">{formatCurrency(row.volume)}</td>
+                  <td className="px-4 py-3 text-right font-bold text-emerald-700 dark:text-emerald-300">{formatCurrency(row.comissaoGerada)}</td>
                 </tr>
               ))}
-              {rankingAtual.length === 0 && (
+              {rankingGeral.length === 0 && (
                 <tr>
-                  <td colSpan={5} className="px-4 py-8 text-center text-sm text-gray-400">
+                  <td colSpan={6} className="px-4 py-8 text-center text-sm text-gray-400">
                     Nenhum indicador cadastrado ainda.
                   </td>
                 </tr>

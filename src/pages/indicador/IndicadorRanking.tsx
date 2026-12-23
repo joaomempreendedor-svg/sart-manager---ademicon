@@ -1,36 +1,36 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Loader2, Trophy } from 'lucide-react';
+import { DollarSign, Loader2, Target, TrendingUp, Trophy } from 'lucide-react';
 
 import { useApp } from '@/context/AppContext';
 import { useAuth } from '@/context/AuthContext';
-import { buildIndicadorRanking, fetchIndicacoes, RankingPeriod } from '@/lib/indicacoes';
+import { buildRankingGeral, fetchIndicacoes, fetchIndicadoresConfig, RankingFakeProfile, RankingGeralRow } from '@/lib/indicacoes';
 import { Indicacao } from '@/types';
 
 const formatCurrency = (value: number) =>
   (Number.isFinite(value) ? value : 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 
-const PERIOD_OPTIONS: Array<{ key: RankingPeriod; label: string }> = [
-  { key: 'current', label: 'Mês atual' },
-  { key: 'previous', label: 'Mês anterior' },
-  { key: 'all', label: 'Geral' },
-];
+const medalFor = (position: number) => (position === 1 ? '🥇' : position === 2 ? '🥈' : position === 3 ? '🥉' : `${position}º`);
 
-const medalFor = (position: number) =>
-  position === 1 ? '🥇' : position === 2 ? '🥈' : position === 3 ? '🥉' : `${position}º`;
+const podiumStyles = [
+  { ring: 'border-yellow-300 bg-gradient-to-b from-yellow-50 to-amber-100 dark:from-yellow-900/30 dark:to-amber-900/20', medal: '🥇', height: 'pb-8 pt-6 sm:pb-10 sm:pt-8' },
+  { ring: 'border-gray-300 bg-gradient-to-b from-gray-50 to-slate-100 dark:from-slate-800 dark:to-slate-700/60', medal: '🥈', height: 'pb-5 pt-4 sm:pb-6 sm:pt-5' },
+  { ring: 'border-orange-300 bg-gradient-to-b from-orange-50 to-amber-50 dark:from-orange-900/20 dark:to-amber-900/10', medal: '🥉', height: 'pb-4 pt-3 sm:pb-5 sm:pt-4' },
+];
 
 export const IndicadorRanking = () => {
   const { user } = useAuth();
-  const { commissions, teamMembers } = useApp();
+  const { commissions, teamMembers, indicadorDefaultCommission } = useApp();
   const [indicacoes, setIndicacoes] = useState<Indicacao[]>([]);
+  const [fakeProfiles, setFakeProfiles] = useState<RankingFakeProfile[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [period, setPeriod] = useState<RankingPeriod>('current');
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const all = await fetchIndicacoes();
+      const [allIndicacoes, config] = await Promise.all([fetchIndicacoes(), fetchIndicadoresConfig()]);
       if (!cancelled) {
-        setIndicacoes(all);
+        setIndicacoes(allIndicacoes);
+        setFakeProfiles(config.fakeProfiles);
         setIsLoading(false);
       }
     })();
@@ -45,12 +45,20 @@ export const IndicadorRanking = () => {
   );
 
   const ranking = useMemo(
-    () => buildIndicadorRanking(indicadores, indicacoes, commissions, period),
-    [indicadores, indicacoes, commissions, period],
+    () => buildRankingGeral({ indicadores, indicacoes, commissions, fakeProfiles, defaultCommission: indicadorDefaultCommission }),
+    [indicadores, indicacoes, commissions, fakeProfiles, indicadorDefaultCommission],
   );
 
-  const totalVendasPrograma = useMemo(() => ranking.reduce((sum, row) => sum + row.vendas, 0), [ranking]);
-  const myPosition = ranking.findIndex((row) => row.indicadorId === user?.id);
+  const myPosition = ranking.findIndex((row) => row.id === user?.id);
+  const leaderCommission = ranking[0]?.comissaoGerada || 0;
+  const totals = useMemo(
+    () => ({
+      vendas: ranking.reduce((sum, row) => sum + row.vendas, 0),
+      volume: ranking.reduce((sum, row) => sum + row.volume, 0),
+      comissao: ranking.reduce((sum, row) => sum + row.comissaoGerada, 0),
+    }),
+    [ranking],
+  );
 
   if (isLoading) {
     return (
@@ -60,74 +68,111 @@ export const IndicadorRanking = () => {
     );
   }
 
+  const podiumRows = ranking.slice(0, 3);
+  const podiumOrder: Array<{ row: RankingGeralRow; position: number }> = [];
+  if (podiumRows[1]) podiumOrder.push({ row: podiumRows[1], position: 2 });
+  if (podiumRows[0]) podiumOrder.push({ row: podiumRows[0], position: 1 });
+  if (podiumRows[2]) podiumOrder.push({ row: podiumRows[2], position: 3 });
+
   return (
     <div className="mx-auto w-full max-w-6xl p-4 sm:p-8">
-      <h1 className="mb-1 flex items-center gap-2 text-2xl font-black text-gray-900 dark:text-white">
-        <Trophy className="h-6 w-6 text-amber-500" /> Ranking de Indicadores
-      </h1>
-      <p className="mb-5 text-sm text-gray-500 dark:text-gray-400">
-        Total de vendas do programa no período: <strong className="text-gray-900 dark:text-white">{totalVendasPrograma}</strong>
-        {myPosition >= 0 && (
-          <>
-            {' '}• Sua posição: <strong className="text-brand-600 dark:text-brand-400">{myPosition + 1}º</strong>
-          </>
-        )}
-      </p>
-
-      <div className="mb-5 flex w-fit flex-wrap gap-1 rounded-xl bg-gray-100 p-1 dark:bg-slate-800">
-        {PERIOD_OPTIONS.map((option) => (
-          <button
-            key={option.key}
-            onClick={() => setPeriod(option.key)}
-            className={`rounded-lg px-4 py-2 text-sm font-bold transition ${
-              period === option.key
-                ? 'bg-white text-brand-600 shadow-sm dark:bg-slate-700 dark:text-brand-400'
-                : 'text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200'
-            }`}
-          >
-            {option.label}
-          </button>
-        ))}
-      </div>
-
-      <div className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-800">
-        <div className="overflow-x-auto">
-          <table className="min-w-full text-sm">
-            <thead>
-              <tr className="border-b border-gray-100 text-left text-xs uppercase tracking-wide text-gray-400 dark:border-slate-700">
-                <th className="px-4 py-3">#</th>
-                <th className="px-4 py-3">Indicador</th>
-                <th className="px-4 py-3 text-right">Indicações</th>
-                <th className="px-4 py-3 text-right">Vendas</th>
-                <th className="px-4 py-3 text-right">Crédito vendido</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-100 dark:divide-slate-700">
-              {ranking.map((row, index) => {
-                const isMe = row.indicadorId === user?.id;
-                return (
-                  <tr key={row.indicadorId} className={isMe ? 'bg-brand-50 dark:bg-brand-900/20' : ''}>
-                    <td className="px-4 py-3 text-base">{medalFor(index + 1)}</td>
-                    <td className="px-4 py-3 font-bold text-gray-900 dark:text-white">
-                      {row.nome} {isMe && <span className="ml-1 rounded-full bg-brand-600 px-2 py-0.5 text-[10px] font-bold text-white">VOCÊ</span>}
-                    </td>
-                    <td className="px-4 py-3 text-right text-gray-600 dark:text-gray-300">{row.indicacoes}</td>
-                    <td className="px-4 py-3 text-right font-bold text-gray-900 dark:text-white">{row.vendas}</td>
-                    <td className="px-4 py-3 text-right text-gray-600 dark:text-gray-300">{formatCurrency(row.volume)}</td>
-                  </tr>
-                );
-              })}
-              {ranking.length === 0 && (
-                <tr>
-                  <td colSpan={5} className="px-4 py-8 text-center text-sm text-gray-400">
-                    Nenhum indicador cadastrado ainda.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
+      <div className="relative mb-6 overflow-hidden rounded-3xl bg-gradient-to-r from-emerald-700 via-emerald-600 to-teal-600 px-6 py-7 text-white shadow-xl shadow-emerald-600/20 sm:px-8">
+        <div className="absolute -right-12 -top-12 h-48 w-48 rounded-full bg-white/10" />
+        <div className="relative">
+          <h1 className="flex items-center gap-2 text-2xl font-black sm:text-3xl">
+            <Trophy className="h-7 w-7" /> Ranking Geral
+          </h1>
+          <p className="mt-1 text-sm text-white/80">
+            Indicações, vendas, crédito vendido e comissão gerada de todos os indicadores do programa.
+            {myPosition >= 0 && (
+              <>
+                {' '}Sua posição: <strong className="text-white">{myPosition + 1}º</strong>
+              </>
+            )}
+          </p>
+          <div className="mt-5 flex flex-wrap gap-x-6 gap-y-1 text-sm font-semibold text-white/90">
+            <span className="inline-flex items-center gap-1.5"><Target className="h-4 w-4" /> {totals.vendas} vendas no programa</span>
+            <span className="inline-flex items-center gap-1.5"><TrendingUp className="h-4 w-4" /> {formatCurrency(totals.volume)} em crédito vendido</span>
+            <span className="inline-flex items-center gap-1.5"><DollarSign className="h-4 w-4" /> {formatCurrency(totals.comissao)} em comissões geradas</span>
+          </div>
         </div>
       </div>
+
+      {ranking.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-gray-300 bg-white p-10 text-center dark:border-slate-600 dark:bg-slate-800">
+          <p className="font-bold text-gray-700 dark:text-gray-200">Nenhum indicador no ranking ainda</p>
+          <p className="mt-1 text-sm text-gray-400">Quando as primeiras indicações e vendas entrarem, o ranking aparece aqui.</p>
+        </div>
+      ) : (
+        <>
+          {podiumRows.length > 0 && (
+            <div className="mb-6 grid grid-cols-3 items-end gap-2 sm:gap-4">
+              {podiumOrder.map(({ row, position }) => {
+                const style = podiumStyles[position - 1];
+                const isMe = row.id === user?.id;
+                return (
+                  <div
+                    key={row.id}
+                    className={`rounded-t-3xl border-2 ${style.ring} ${style.height} px-2 py-3 text-center shadow-sm sm:px-4 ${position === 1 ? '-translate-y-2 sm:-translate-y-3' : ''}`}
+                  >
+                    <div className="text-3xl sm:text-4xl">{style.medal}</div>
+                    <p className={`mt-1 truncate font-black text-gray-900 dark:text-white ${position === 1 ? 'text-base sm:text-xl' : 'text-sm sm:text-base'}`}>
+                      {row.nome} {isMe && <span className="ml-1 rounded-full bg-brand-600 px-2 py-0.5 align-middle text-[10px] font-bold text-white">VOCÊ</span>}
+                    </p>
+                    <p className={`font-black text-emerald-700 dark:text-emerald-300 ${position === 1 ? 'text-lg sm:text-2xl' : 'text-base sm:text-lg'}`}>
+                      {formatCurrency(row.comissaoGerada)}
+                    </p>
+                    <p className="text-[11px] font-semibold text-gray-500 dark:text-gray-400">
+                      {row.vendas} {row.vendas === 1 ? 'venda' : 'vendas'} • {row.indicacoes} indicações
+                    </p>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          <div className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-800">
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[720px] text-sm">
+                <thead>
+                  <tr className="border-b border-gray-100 text-left text-xs uppercase tracking-wide text-gray-400 dark:border-slate-700">
+                    <th className="px-4 py-3">#</th>
+                    <th className="px-4 py-3">Indicador</th>
+                    <th className="px-4 py-3 text-right">Indicações</th>
+                    <th className="px-4 py-3 text-right">Vendas</th>
+                    <th className="px-4 py-3 text-right">Crédito vendido</th>
+                    <th className="px-4 py-3 text-right">Comissão gerada</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-100 dark:divide-slate-700">
+                  {ranking.map((row, index) => {
+                    const isMe = row.id === user?.id;
+                    const barPercent = leaderCommission > 0 ? Math.max(4, Math.round((row.comissaoGerada / leaderCommission) * 100)) : 0;
+                    return (
+                      <tr key={row.id} className={isMe ? 'bg-brand-50 dark:bg-brand-900/20' : index < 3 ? 'bg-amber-50/60 dark:bg-amber-900/10' : ''}>
+                        <td className="px-4 py-3 text-base">{medalFor(index + 1)}</td>
+                        <td className="px-4 py-3 font-bold text-gray-900 dark:text-white">
+                          {row.nome}
+                          {isMe && <span className="ml-2 rounded-full bg-brand-600 px-2 py-0.5 text-[10px] font-bold text-white">VOCÊ</span>}
+                        </td>
+                        <td className="px-4 py-3 text-right text-gray-600 dark:text-gray-300">{row.indicacoes}</td>
+                        <td className="px-4 py-3 text-right font-bold text-gray-900 dark:text-white">{row.vendas}</td>
+                        <td className="px-4 py-3 text-right text-gray-600 dark:text-gray-300">{formatCurrency(row.volume)}</td>
+                        <td className="px-4 py-3 text-right">
+                          <span className="font-black text-emerald-700 dark:text-emerald-300">{formatCurrency(row.comissaoGerada)}</span>
+                          <div className="ml-auto mt-1 h-1.5 w-28 rounded-full bg-gray-100 dark:bg-slate-700">
+                            <div className="h-1.5 rounded-full bg-emerald-500" style={{ width: `${barPercent}%` }} />
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </>
+      )}
     </div>
   );
 };
