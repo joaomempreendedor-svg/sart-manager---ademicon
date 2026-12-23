@@ -517,10 +517,9 @@ export const buildRankingGeral = (params: {
     const member = params.memberByAuthId?.get(row.indicadorId) || params.indicadores.find((item) => (item.authUserId || item.id) === row.indicadorId);
     let comissaoGerada = 0;
     params.indicacoes
-      .filter((indicacao) => indicacao.indicadorId === row.indicadorId && indicacao.commissionId)
+      .filter((indicacao) => indicacao.indicadorId === row.indicadorId)
       .forEach((indicacao) => {
-        const commission = commissionsById.get(String(indicacao.commissionId))
-          || params.commissions.find((c) => c.indicacaoId && String(c.indicacaoId) === String(indicacao.id));
+        const commission = findCommissionForIndicacao(indicacao, params.commissions);
         if (!commission) return;
         const rates = getEffectiveIndicadorRates(commission, indicacao, member, params.defaultCommission);
         comissaoGerada += getIndicadorCommissionTotals(commission, { rates }, { until13: true }).total;
