@@ -110,8 +110,13 @@ interface CommissionWithRole extends Commission {
   myValue: number;
 }
 
-const PublicCommissionConference = () => {
-  const { ownerId, consultantName } = useParams<{ ownerId: string; consultantName: string }>();
+const PublicCommissionConference = ({
+  embeddedOwnerId,
+  embeddedPersonName,
+}: { embeddedOwnerId?: string; embeddedPersonName?: string } = {}) => {
+  const routeParams = useParams<{ ownerId: string; consultantName: string }>();
+  const ownerId = embeddedOwnerId || routeParams.ownerId;
+  const consultantName = embeddedPersonName || routeParams.consultantName;
   const { theme, toggleTheme } = useApp();
   const [allCommissions, setAllCommissions] = useState<CommissionWithRole[]>([]);
   const [isLoading, setIsLoading] = useState(true);
