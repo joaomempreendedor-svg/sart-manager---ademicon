@@ -9,7 +9,6 @@ import {
   CheckCircle2,
   Clock3,
   DollarSign,
-  Eye,
   ListChecks,
   Loader2,
   Phone,
@@ -28,12 +27,10 @@ import {
   ensureIndicacaoLead,
   fetchIndicacoes,
   findDuplicatePhone,
-  formatIndicadorRates,
   getIndicadorCommissionTotals,
   getIndicadorMonthlyAmounts,
   findCommissionForIndicacao,
   getEffectiveIndicadorRates,
-  getIndicadorPrevia,
   getLeadForIndicacao,
   getStageForLead,
   resolveMemberName,
@@ -87,7 +84,6 @@ export const IndicadorDashboard = () => {
     rates: myMember?.indicadorRates,
     coefficient: myMember?.commissionCoefficient,
   };
-  const hasDefaultCoefficient = formatIndicadorRates(defaultCoefficientInput, { until13: true }) !== '—';
 
   const loadIndicacoes = async () => {
     setIsLoading(true);
@@ -139,12 +135,6 @@ export const IndicadorDashboard = () => {
 
     return { recebidas, aReceber, volume, vendas };
   }, [indicacoes, commissionsById, myMember]);
-
-  const previa = useMemo(
-    () => getIndicadorPrevia(indicacoes, crmLeads, crmStages, defaultCoefficientInput),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [indicacoes, crmLeads, crmStages, myMember],
-  );
 
   const handlePhoneBlur = () => {
     if (!telefone.trim()) {
@@ -251,20 +241,13 @@ export const IndicadorDashboard = () => {
         ADICIONAR INDICAÇÃO
       </button>
 
-      <div className="mb-4 grid grid-cols-1 gap-4 sm:grid-cols-3">
+      <div className="mb-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div className="rounded-2xl border border-yellow-200 bg-yellow-50 p-5 dark:border-yellow-800/50 dark:bg-yellow-900/20">
           <p className="flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-yellow-800 dark:text-yellow-300">
             <Clock3 className="h-4 w-4" /> A receber
           </p>
           <p className="mt-2 text-2xl font-black text-yellow-900 dark:text-yellow-200 sm:text-3xl">{formatCurrency(totals.aReceber)}</p>
           <p className="mt-1 text-xs text-yellow-700 dark:text-yellow-400">Parcelas pendentes das suas vendas vinculadas</p>
-        </div>
-        <div className="rounded-2xl border border-blue-200 bg-blue-50 p-5 dark:border-blue-800/50 dark:bg-blue-900/20">
-          <p className="flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-blue-800 dark:text-blue-300">
-            <Eye className="h-4 w-4" /> Prévia de comissões
-          </p>
-          <p className="mt-2 text-2xl font-black text-blue-900 dark:text-blue-200 sm:text-3xl">{formatCurrency(previa)}</p>
-          <p className="mt-1 text-xs text-blue-700 dark:text-blue-400">Estimado das oportunidades em andamento{hasDefaultCoefficient ? ` (coef. ${formatIndicadorRates(defaultCoefficientInput)})` : ''}</p>
         </div>
         <div className="rounded-2xl border border-green-200 bg-green-50 p-5 dark:border-green-800/50 dark:bg-green-900/20">
           <p className="flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-green-800 dark:text-green-300">

@@ -220,6 +220,15 @@ const PublicCommissionConference = ({
     [allCommissions],
   );
 
+  const isIndicadorView = !!embeddedPersonName || (
+    hasIndicadorResults &&
+    !allCommissions.some(c => c.myRole === 'consultant' || c.myRole === 'angel')
+  );
+  const indicadorTotalGeral = useMemo(
+    () => allCommissions.filter(c => c.myRole === 'indicador').reduce((sum, c) => sum + (Number(c.myValue) || 0), 0),
+    [allCommissions],
+  );
+
   const filteredCommissions = useMemo(() => {
     if (!hasBothRoles || selectedRole === 'all') return allCommissions;
     return allCommissions.filter(c => c.myRole === selectedRole);
@@ -350,7 +359,23 @@ const PublicCommissionConference = ({
           </div>
         </div>
 
+        {isIndicadorView && (
+          <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-emerald-700 via-emerald-600 to-teal-600 px-8 py-6 text-white shadow-xl shadow-emerald-600/20">
+            <div className="absolute -right-10 -top-10 h-36 w-36 rounded-full bg-white/10" />
+            <div className="relative">
+              <p className="flex items-center gap-2 text-sm font-bold uppercase tracking-wide text-white/85">
+                <Target className="h-5 w-5" /> Total de Comissões Geradas
+              </p>
+              <p className="mt-1 text-4xl font-black sm:text-5xl">{formatCurrency(indicadorTotalGeral)}</p>
+              <p className="mt-1 text-sm text-white/75">
+                {allCommissions.filter(c => c.myRole === 'indicador').length} {allCommissions.filter(c => c.myRole === 'indicador').length === 1 ? 'venda vinculada' : 'vendas vinculadas'} • Recebido {formatCurrency(stats.totalPaid)} • A receber {formatCurrency(stats.totalPending)}
+              </p>
+            </div>
+          </div>
+        )}
+
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+          {!isIndicadorView && (
           <div className="bg-white p-4 rounded-xl border border-gray-200 shadow-sm flex items-center space-x-3 overflow-hidden">
             <div className="p-2 bg-blue-50 rounded-lg shrink-0"><Home className="w-5 h-5 text-blue-600" /></div>
             <div className="min-w-0">
@@ -358,6 +383,8 @@ const PublicCommissionConference = ({
               <p className="text-lg font-bold text-gray-900">{filteredCommissions.filter(c => c.myRole === 'consultant').length}</p>
             </div>
           </div>
+          )}
+          {!isIndicadorView && (
           <div className="bg-white p-4 rounded-xl border border-gray-200 shadow-sm flex items-center space-x-3 overflow-hidden">
             <div className="p-2 bg-yellow-50 rounded-lg shrink-0"><Crown className="w-5 h-5 text-yellow-600" /></div>
             <div className="min-w-0">
@@ -365,6 +392,7 @@ const PublicCommissionConference = ({
               <p className="text-lg font-bold text-gray-900">{filteredCommissions.filter(c => c.myRole === 'angel').length}</p>
             </div>
           </div>
+          )}
           {hasIndicadorResults && (
             <div className="bg-white p-4 rounded-xl border border-gray-200 shadow-sm flex items-center space-x-3 overflow-hidden">
               <div className="p-2 bg-emerald-50 rounded-lg shrink-0"><Target className="w-5 h-5 text-emerald-600" /></div>
